@@ -1,1 +1,5 @@
+<<<<<<< HEAD
 {"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/workspaceapi.ts"],"version":"5.9.3"}
+=======
+{"root":["./src/app.tsx","./src/main.tsx"],"version":"5.9.3"}
+>>>>>>> 2e61635d5235209e70c9cd891433b996a7a129b5
