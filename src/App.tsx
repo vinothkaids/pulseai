@@ -1,0 +1,716 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Activity,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Bell,
+  BarChart3,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  CircleHelp,
+  Clock3,
+  Command,
+  Filter,
+  Gauge,
+  LayoutDashboard,
+  LockKeyhole,
+  Menu,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
+import { z } from "zod";
+import { fetchWorkspaceTasks } from "./workspaceApi";
+
+const taskSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(3, "Add a title with at least 3 characters.")
+      .max(80, "Keep the title under 80 characters."),
+    description: z
+      .string()
+      .trim()
+      .max(500, "Keep the description under 500 characters."),
+    assignee: z
+      .string()
+      .min(1, "Choose an owner for this task.")
+      .pipe(z.enum(["Olivia Rhye", "Phoenix Baker", "Lana Steiner", "Demi Wilkinson", "Candice Wu"])),
+    priority: z.enum(["Low", "Medium", "High"]),
+    dueDate: z
+      .string()
+      .min(1, "Choose a due date.")
+      .refine((value) => value === "" || isCalendarDate(value), "Enter a valid due date."),
+    status: z.enum(["In progress", "To do", "In review"]),
+  })
+  .strict();
+
+function isCalendarDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function dateAfterDays(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+type TaskInput = z.infer<typeof taskSchema>;
+type TaskForm = z.input<typeof taskSchema>;
+type Task = TaskInput & { id: string; initials: string; color: string };
+
+const initialTasks: Task[] = [
+  {
+    id: "PW-2048",
+    title: "Finalize Q3 product roadmap",
+    description: "Align milestones with the product and engineering teams.",
+    assignee: "Olivia Rhye",
+    initials: "OR",
+    color: "lavender",
+    priority: "High",
+    dueDate: dateAfterDays(1),
+    status: "In progress",
+  },
+  {
+    id: "PW-2047",
+    title: "Review customer interview notes",
+    description: "Summarize common onboarding friction points.",
+    assignee: "Phoenix Baker",
+    initials: "PB",
+    color: "peach",
+    priority: "Medium",
+    dueDate: dateAfterDays(2),
+    status: "To do",
+  },
+  {
+    id: "PW-2046",
+    title: "Update enterprise security docs",
+    description: "Refresh access control and data retention guidance.",
+    assignee: "Lana Steiner",
+    initials: "LS",
+    color: "mint",
+    priority: "High",
+    dueDate: dateAfterDays(3),
+    status: "In review",
+  },
+  {
+    id: "PW-2045",
+    title: "Prepare launch email campaign",
+    description: "Create a first draft for the upcoming release.",
+    assignee: "Demi Wilkinson",
+    initials: "DW",
+    color: "blue",
+    priority: "Low",
+    dueDate: dateAfterDays(4),
+    status: "To do",
+  },
+];
+
+const navItems: { label: WorkspacePage; icon: typeof LayoutDashboard }[] = [
+  { label: "Overview", icon: LayoutDashboard },
+  { label: "Tasks", icon: CheckCircle2 },
+  { label: "Analytics", icon: BarChart3 },
+];
+
+type WorkspacePage = "Overview" | "Tasks" | "Analytics" | "Settings";
+type ApiState =
+  | { status: "unconfigured" }
+  | { status: "loading" }
+  | { status: "connected"; taskCount: number }
+  | { status: "error"; message: string };
+
+function pageFromHash(hash: string): WorkspacePage {
+  const page = hash.slice(1).toLowerCase();
+  if (page === "tasks") return "Tasks";
+  if (page === "analytics") return "Analytics";
+  if (page === "settings") return "Settings";
+  return "Overview";
+}
+
+const people = [
+  { name: "Olivia Rhye", initials: "OR", color: "lavender" },
+  { name: "Phoenix Baker", initials: "PB", color: "peach" },
+  { name: "Lana Steiner", initials: "LS", color: "mint" },
+  { name: "Demi Wilkinson", initials: "DW", color: "blue" },
+  { name: "Candice Wu", initials: "CW", color: "gold" },
+];
+
+function SystemBanner() {
+  const [checkedAt, setCheckedAt] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCheckedAt(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="system-banner" role="status" aria-live="polite">
+      <span className="system-indicator"><span /></span>
+      <span className="system-copy">
+        <strong>All systems operational</strong>
+        <span className="system-separator">·</span>
+        <span>Workspace secured and running smoothly</span>
+      </span>
+      <span className="system-checked">
+        <Activity size={14} />
+        Updated {checkedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+      </span>
+    </div>
+  );
+}
+
+function Avatar({
+  initials,
+  color,
+  className = "",
+}: {
+  initials: string;
+  color: string;
+  className?: string;
+}) {
+  return <span className={`avatar avatar-${color} ${className}`}>{initials}</span>;
+}
+
+function Sidebar({
+  activeNav,
+  onNavigate,
+  isOpen,
+  onClose,
+  taskCount,
+}: {
+  activeNav: WorkspacePage;
+  onNavigate: (label: WorkspacePage) => void;
+  isOpen: boolean;
+  onClose: () => void;
+  taskCount: number;
+}) {
+  return (
+    <>
+      {isOpen && <button className="sidebar-backdrop" onClick={onClose} aria-label="Close navigation" />}
+      <aside className={`sidebar ${isOpen ? "sidebar-open" : ""}`}>
+        <div className="brand">
+          <div className="brand-mark"><span /><span /><span /></div>
+          <span>pulseworks<span className="brand-ai">.ai</span></span>
+          <button className="sidebar-close icon-button" onClick={onClose} aria-label="Close navigation"><X size={18} /></button>
+        </div>
+
+        <button className="workspace-switcher">
+          <span className="workspace-symbol">P</span>
+          <span className="workspace-info"><strong>PulseWorks</strong><small>Pro workspace</small></span>
+          <ChevronDown size={16} />
+        </button>
+
+        <div className="side-label">WORKSPACE</div>
+        <nav className="primary-nav" aria-label="Main navigation">
+          {navItems.map(({ label, icon: Icon }) => (
+            <button
+              className={`nav-item ${activeNav === label ? "nav-item-active" : ""}`}
+              key={label}
+              onClick={() => {
+                onNavigate(label);
+                onClose();
+              }}
+            >
+              <Icon size={18} strokeWidth={1.8} />
+              <span>{label}</span>
+              {label === "Tasks" && <span className="nav-count">{taskCount}</span>}
+            </button>
+          ))}
+        </nav>
+
+        <div className="projects-heading">
+          <span className="side-label">YOUR PROJECTS</span>
+          <button className="quiet-icon" aria-label="Add project"><Plus size={16} /></button>
+        </div>
+        <div className="project-list">
+          <button className="project-item"><span className="project-dot dot-purple" />Product launch<span className="project-more">•••</span></button>
+          <button className="project-item"><span className="project-dot dot-orange" />Website redesign</button>
+          <button className="project-item"><span className="project-dot dot-green" />Customer research</button>
+        </div>
+
+        <div className="sidebar-spacer" />
+        <div className="sidebar-ai-card">
+          <div className="ai-icon"><Sparkles size={16} /></div>
+          <strong>Meet your AI teammate</strong>
+          <p>Find answers across your workspace in seconds.</p>
+          <button onClick={() => onNavigate("Analytics")}>Explore AI <ArrowRight size={14} /></button>
+          <span className="ai-card-glow" />
+        </div>
+
+        <div className="sidebar-links">
+          <button className={`nav-item ${activeNav === "Settings" ? "nav-item-active" : ""}`} onClick={() => { onNavigate("Settings"); onClose(); }}><Settings2 size={18} strokeWidth={1.8} /><span>Settings</span></button>
+          <button className="nav-item"><CircleHelp size={18} strokeWidth={1.8} /><span>Help & support</span></button>
+        </div>
+        <div className="sidebar-profile">
+          <Avatar initials="AC" color="navy" />
+          <span className="profile-info"><strong>Alex Chen</strong><small>alex@pulseworks.ai</small></span>
+          <MoreHorizontal size={19} />
+        </div>
+      </aside>
+    </>
+  );
+}
+
+function Navbar({ onMenu, activePage }: { onMenu: () => void; activePage: WorkspacePage }) {
+  return (
+    <header className="topbar">
+      <button className="mobile-menu icon-button" aria-label="Open navigation" onClick={onMenu}><Menu size={20} /></button>
+      <div className="breadcrumb"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePage}</strong></div>
+      <div className="topbar-actions">
+        <button className="search-trigger" aria-label="Search">
+          <Search size={16} /><span>Search anything...</span><kbd><Command size={11} /> K</kbd>
+        </button>
+        <button className="icon-button notification-button" aria-label="Notifications">
+          <Bell size={19} /><span className="notification-dot" />
+        </button>
+        <Avatar initials="AC" color="navy" className="topbar-avatar" />
+      </div>
+    </header>
+  );
+}
+
+function MetricCard({
+  title,
+  value,
+  detail,
+  icon,
+  tone,
+  trend,
+}: {
+  title: string;
+  value: string;
+  detail: string;
+  icon: ReactNode;
+  tone: string;
+  trend: string;
+}) {
+  return (
+    <article className="metric-card">
+      <div className="metric-top">
+        <span>{title}</span>
+        <span className={`metric-icon ${tone}`}>{icon}</span>
+      </div>
+      <div className="metric-value">{value}</div>
+      <div className="metric-foot"><span className="trend"><ArrowUp size={13} />{trend}</span><span>{detail}</span></div>
+    </article>
+  );
+}
+
+function TaskCard({ task }: { task: Task }) {
+  return (
+    <article className="task-card">
+      <div className="task-main">
+        <span className={`task-check ${task.status === "In review" ? "task-check-review" : ""}`}>
+          {task.status === "In review" ? <Clock3 size={15} /> : null}
+        </span>
+        <div className="task-copy">
+          <h3>{task.title}</h3>
+          <p>{task.id} <span>·</span> {task.description}</p>
+        </div>
+      </div>
+      <div className={`task-status status-${task.status.toLowerCase().replace(" ", "-")}`}>
+        <span />{task.status}
+      </div>
+      <span className={`priority priority-${task.priority.toLowerCase()}`}>
+        {task.priority === "High" ? <ArrowUp size={13} /> : task.priority === "Low" ? <ArrowDown size={13} /> : null}
+        {task.priority}
+      </span>
+      <span className="task-due">{new Date(`${task.dueDate}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
+      <span className="task-owner"><Avatar initials={task.initials} color={task.color} /><span>{task.assignee}</span></span>
+      <button className="quiet-icon task-more" aria-label={`More options for ${task.title}`}><MoreHorizontal size={18} /></button>
+    </article>
+  );
+}
+
+function TaskModal({
+  onClose,
+  onCreate,
+}: {
+  onClose: () => void;
+  onCreate: (task: TaskInput) => void;
+}) {
+  const [form, setForm] = useState<TaskForm>({
+    title: "",
+    description: "",
+    assignee: "",
+    priority: "Medium",
+    dueDate: "",
+    status: "To do",
+  });
+  const [errors, setErrors] = useState<Partial<Record<keyof TaskInput, string>>>({});
+
+  function updateField<K extends keyof TaskForm>(key: K, value: TaskForm[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+    setErrors((current) => ({ ...current, [key]: undefined }));
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = taskSchema.safeParse(form);
+    if (!result.success) {
+      setErrors(Object.fromEntries(result.error.issues.map((issue) => [issue.path[0] as keyof TaskInput, issue.message])));
+      return;
+    }
+    onCreate(result.data);
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="task-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div className="modal-header">
+          <div>
+            <span className="modal-eyebrow"><Sparkles size={13} /> NEW TASK</span>
+            <h2 id="modal-title">Create a task</h2>
+            <p>Add a little clarity to what comes next.</p>
+          </div>
+          <button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        </div>
+        <form className="task-form" onSubmit={handleSubmit} noValidate>
+          <label className="form-field">
+            <span>Task name <em>*</em></span>
+            <input autoFocus value={form.title} onChange={(event) => updateField("title", event.target.value)} placeholder="e.g. Prepare customer launch plan" aria-invalid={Boolean(errors.title)} />
+            {errors.title && <small className="field-error">{errors.title}</small>}
+          </label>
+          <label className="form-field">
+            <span>Description <small>Optional</small></span>
+            <textarea rows={3} value={form.description} onChange={(event) => updateField("description", event.target.value)} placeholder="What needs to be done? Add useful context for your team." aria-invalid={Boolean(errors.description)} />
+            {errors.description && <small className="field-error">{errors.description}</small>}
+          </label>
+          <div className="form-grid">
+            <label className="form-field">
+              <span>Assignee <em>*</em></span>
+              <select value={form.assignee} onChange={(event) => updateField("assignee", event.target.value)} aria-invalid={Boolean(errors.assignee)}>
+                <option value="">Select a teammate</option>
+                {people.map((person) => <option key={person.name} value={person.name}>{person.name}</option>)}
+              </select>
+              {errors.assignee && <small className="field-error">{errors.assignee}</small>}
+            </label>
+            <label className="form-field">
+              <span>Due date <em>*</em></span>
+              <input type="date" value={form.dueDate} onChange={(event) => updateField("dueDate", event.target.value)} aria-invalid={Boolean(errors.dueDate)} />
+              {errors.dueDate && <small className="field-error">{errors.dueDate}</small>}
+            </label>
+            <label className="form-field">
+              <span>Priority</span>
+              <select value={form.priority} onChange={(event) => updateField("priority", event.target.value as TaskInput["priority"])}>
+                <option>Low</option><option>Medium</option><option>High</option>
+              </select>
+            </label>
+            <label className="form-field">
+              <span>Status</span>
+              <select value={form.status} onChange={(event) => updateField("status", event.target.value as TaskInput["status"])}>
+                <option>To do</option><option>In progress</option><option>In review</option>
+              </select>
+            </label>
+          </div>
+          <div className="form-footer">
+            <span><LockKeyhole size={13} /> Only workspace members can see this task</span>
+            <div><button type="button" className="button button-quiet" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary"><Plus size={16} /> Create task</button></div>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function TasksPage({
+  tasks,
+  filter,
+  onFilterChange,
+  onCreateTask,
+}: {
+  tasks: Task[];
+  filter: string;
+  onFilterChange: (filter: string) => void;
+  onCreateTask: () => void;
+}) {
+  const visibleTasks = filter === "All tasks" ? tasks : tasks.filter((task) => task.status === filter);
+
+  return (
+    <>
+      <section className="welcome-row">
+        <div>
+          <div className="date-line">WORKSPACE</div>
+          <h1>Tasks <span>✦</span></h1>
+          <p>Plan, prioritize, and keep every task moving.</p>
+        </div>
+        <button className="button button-primary create-button" onClick={onCreateTask}><Plus size={17} /> Create task</button>
+      </section>
+      <section className="tasks-panel panel standalone-panel">
+        <div className="panel-heading">
+          <div><div className="panel-title-row"><h2>All tasks</h2><span className="task-total">{visibleTasks.length}</span></div><p>Tasks across your workspace.</p></div>
+          <div className="panel-actions">
+            <label className="filter-select"><Filter size={14} /><select value={filter} onChange={(event) => onFilterChange(event.target.value)} aria-label="Filter tasks"><option>All tasks</option><option>To do</option><option>In progress</option><option>In review</option></select><ChevronDown size={14} /></label>
+            <button className="button button-small button-outline" onClick={onCreateTask}><Plus size={15} /> Add task</button>
+          </div>
+        </div>
+        <div className="task-table-head"><span>TASK</span><span>STATUS</span><span>PRIORITY</span><span>DUE DATE</span><span>ASSIGNEE</span><span /></div>
+        <div className="task-list">
+          {visibleTasks.length > 0 ? visibleTasks.map((task) => <TaskCard task={task} key={task.id} />) : (
+            <div className="empty-tasks"><CheckCircle2 size={24} /><strong>You’re all caught up</strong><span>There are no tasks in this view.</span></div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function AnalyticsPage({ tasks }: { tasks: Task[] }) {
+  const denominator = Math.max(tasks.length, 1);
+  const statusCounts = [
+    { status: "To do", count: tasks.filter((task) => task.status === "To do").length, tone: "analytics-todo" },
+    { status: "In progress", count: tasks.filter((task) => task.status === "In progress").length, tone: "analytics-progress" },
+    { status: "In review", count: tasks.filter((task) => task.status === "In review").length, tone: "analytics-review" },
+  ];
+
+  return (
+    <>
+      <section className="welcome-row">
+        <div>
+          <div className="date-line">WORKSPACE INSIGHTS</div>
+          <h1>Analytics <span>✦</span></h1>
+          <p>A live snapshot of task status and team workload.</p>
+        </div>
+      </section>
+      <section className="metrics-grid" aria-label="Task analytics">
+        <MetricCard title="Total tasks" value={`${tasks.length}`} detail="in this workspace" trend="Live" icon={<CheckCircle2 size={18} />} tone="metric-lilac" />
+        <MetricCard title="In progress" value={`${statusCounts[1].count}`} detail="currently moving" trend={`${Math.round(statusCounts[1].count / denominator * 100)}%`} icon={<Gauge size={18} />} tone="metric-blue" />
+        <MetricCard title="In review" value={`${statusCounts[2].count}`} detail="awaiting review" trend={`${Math.round(statusCounts[2].count / denominator * 100)}%`} icon={<Clock3 size={18} />} tone="metric-green" />
+        <MetricCard title="High priority" value={`${tasks.filter((task) => task.priority === "High").length}`} detail="needs attention" trend="Priority" icon={<ArrowUp size={18} />} tone="metric-peach" />
+      </section>
+      <section className="analytics-panel panel">
+        <div className="side-panel-heading"><div><h2>Tasks by status</h2><p>Distribution of current workspace tasks.</p></div><Activity size={18} /></div>
+        <div className="analytics-breakdown">
+          {statusCounts.map(({ status, count, tone }) => (
+            <div className="analytics-row" key={status}>
+              <span>{status}</span>
+              <div className="analytics-track"><span className={tone} style={{ width: `${count / denominator * 100}%` }} /></div>
+              <strong>{count}</strong>
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function SettingsPage({ apiState, apiConfigured }: { apiState: ApiState; apiConfigured: boolean }) {
+  const connectionLabel = {
+    unconfigured: "Not configured",
+    loading: "Connecting",
+    connected: "Connected",
+    error: "Connection failed",
+  }[apiState.status];
+
+  return (
+    <>
+      <section className="welcome-row">
+        <div>
+          <div className="date-line">WORKSPACE PREFERENCES</div>
+          <h1>Settings <span>✦</span></h1>
+          <p>Manage workspace connections and data preferences.</p>
+        </div>
+      </section>
+      <section className="settings-panel panel">
+        <div className="settings-heading"><span className="settings-icon"><Activity size={18} /></span><div><h2>External task API</h2><p>Workspace task data is validated before it is shown.</p></div></div>
+        <dl className="settings-details">
+          <div><dt>Configuration</dt><dd><code>VITE_API_BASE_URL</code>{apiConfigured ? " is set" : " is not set"}</dd></div>
+          <div><dt>Connection</dt><dd><span className={`connection-dot connection-${apiState.status}`} />{connectionLabel}</dd></div>
+          {apiState.status === "connected" && <div><dt>Tasks received</dt><dd>{apiState.taskCount}</dd></div>}
+        </dl>
+        <p className="settings-hint">Set the base URL in <code>.env.local</code>. PulseWorks requests <code>GET /tasks</code>, accepts HTTPS endpoints (or localhost during development), omits credentials, and never accepts API keys in the URL.</p>
+      </section>
+    </>
+  );
+}
+
+function App() {
+  const [tasks, setTasks] = useState(initialTasks);
+  const [showModal, setShowModal] = useState(false);
+  const [activeNav, setActiveNav] = useState<WorkspacePage>(() => pageFromHash(window.location.hash));
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [taskFilter, setTaskFilter] = useState("All tasks");
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() ?? "";
+  const [apiState, setApiState] = useState<ApiState>({ status: apiBaseUrl ? "loading" : "unconfigured" });
+  const taskCount = tasks.length;
+  const dateLabel = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).toUpperCase();
+  const visibleTasks = taskFilter === "All tasks" ? tasks : tasks.filter((task) => task.status === taskFilter);
+
+  useEffect(() => {
+    const syncPage = () => setActiveNav(pageFromHash(window.location.hash));
+    window.addEventListener("hashchange", syncPage);
+    return () => window.removeEventListener("hashchange", syncPage);
+  }, []);
+
+  useEffect(() => {
+    if (!apiBaseUrl) {
+      setApiState({ status: "unconfigured" });
+      return;
+    }
+
+    const controller = new AbortController();
+    let disposed = false;
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10_000);
+
+    setApiState({ status: "loading" });
+    fetchWorkspaceTasks(apiBaseUrl, controller.signal)
+      .then((apiTasks) => {
+        if (disposed) return;
+        const remoteTasks = apiTasks.map((task) => {
+          const owner = people.find((person) => person.name === task.assignee);
+          if (!owner) throw new Error(`No workspace profile exists for ${task.assignee}.`);
+          return { ...task, initials: owner.initials, color: owner.color };
+        });
+        setTasks(remoteTasks);
+        setApiState({ status: "connected", taskCount: remoteTasks.length });
+      })
+      .catch((error: unknown) => {
+        if (disposed) return;
+        setApiState({
+          status: "error",
+          message: timedOut
+            ? "The tasks API request timed out. Showing sample tasks."
+            : `${error instanceof Error ? error.message : "The tasks API request failed."} Showing sample tasks.`,
+        });
+      })
+      .finally(() => window.clearTimeout(timeout));
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [apiBaseUrl]);
+
+  function navigateTo(page: WorkspacePage) {
+    setActiveNav(page);
+    window.location.hash = page === "Overview" ? "" : page.toLowerCase();
+  }
+
+  function createTask(input: TaskInput) {
+    const owner = people.find((person) => person.name === input.assignee);
+    if (!owner) throw new Error(`No workspace profile exists for ${input.assignee}.`);
+    setTasks((current) => {
+      const lastSequence = current.reduce((max, task) => {
+        const match = /^PW-(\d+)$/.exec(task.id);
+        return match ? Math.max(max, Number(match[1])) : max;
+      }, 2048);
+      return [{ ...input, id: `PW-${lastSequence + 1}`, initials: owner.initials, color: owner.color }, ...current];
+    });
+    setShowModal(false);
+  }
+
+  return (
+    <div className="app-shell">
+      <Sidebar activeNav={activeNav} onNavigate={navigateTo} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} taskCount={taskCount} />
+      <main className="main-shell">
+        <Navbar onMenu={() => setSidebarOpen(true)} activePage={activeNav} />
+        <div className="dashboard-content">
+          <SystemBanner />
+          {apiState.status === "error" && <div className="api-alert" role="alert"><ShieldCheck size={15} />{apiState.message}</div>}
+          {activeNav === "Tasks" && <TasksPage tasks={tasks} filter={taskFilter} onFilterChange={setTaskFilter} onCreateTask={() => setShowModal(true)} />}
+          {activeNav === "Analytics" && <AnalyticsPage tasks={tasks} />}
+          {activeNav === "Settings" && <SettingsPage apiState={apiState} apiConfigured={Boolean(apiBaseUrl)} />}
+          {activeNav === "Overview" && <>
+          <section className="welcome-row">
+            <div>
+              <div className="date-line">{dateLabel} <span className="date-sparkle">✳</span></div>
+              <h1>Good morning, Alex <span>✦</span></h1>
+              <p>Here’s what’s happening across your workspace today.</p>
+            </div>
+            <button className="button button-primary create-button" onClick={() => setShowModal(true)}><Plus size={17} /> Create task</button>
+          </section>
+
+          <section className="metrics-grid" aria-label="Workspace metrics">
+            <MetricCard title="Open tasks" value={`${taskCount + 18}`} detail="vs. last week" trend="12.5%" icon={<CheckCircle2 size={18} />} tone="metric-lilac" />
+            <MetricCard title="In progress" value="12" detail="vs. last week" trend="8.2%" icon={<Gauge size={18} />} tone="metric-blue" />
+            <MetricCard title="Completed this week" value="24" detail="vs. last week" trend="18.4%" icon={<Check size={18} />} tone="metric-green" />
+            <MetricCard title="Team members" value="8" detail="2 active today" trend="+2" icon={<Users size={18} />} tone="metric-peach" />
+          </section>
+
+          <section className="dashboard-grid">
+            <div className="tasks-panel panel">
+              <div className="panel-heading">
+                <div><div className="panel-title-row"><h2>My tasks</h2><span className="task-total">{taskCount}</span></div><p>Keep your momentum going.</p></div>
+                <div className="panel-actions">
+                  <label className="filter-select"><Filter size={14} /><select value={taskFilter} onChange={(event) => setTaskFilter(event.target.value)} aria-label="Filter tasks"><option>All tasks</option><option>To do</option><option>In progress</option><option>In review</option></select><ChevronDown size={14} /></label>
+                  <button className="button button-small button-outline" onClick={() => setShowModal(true)}><Plus size={15} /> Add task</button>
+                </div>
+              </div>
+              <div className="task-table-head"><span>TASK</span><span>STATUS</span><span>PRIORITY</span><span>DUE DATE</span><span>ASSIGNEE</span><span /></div>
+              <div className="task-list">
+                {visibleTasks.length > 0 ? visibleTasks.map((task) => <TaskCard task={task} key={task.id} />) : (
+                  <div className="empty-tasks"><CheckCircle2 size={24} /><strong>You’re all caught up</strong><span>There are no tasks in this view.</span></div>
+                )}
+              </div>
+              <button className="view-all" onClick={() => setTaskFilter(taskFilter === "All tasks" ? "To do" : "All tasks")}>
+                {taskFilter === "All tasks" ? "View all tasks" : "Back to all tasks"} <ArrowRight size={15} />
+              </button>
+            </div>
+
+            <aside className="right-column">
+              <section className="team-panel panel">
+                <div className="side-panel-heading"><div><h2>Team activity</h2><p>Your team is in sync.</p></div><button className="quiet-icon" aria-label="More team options"><MoreHorizontal size={19} /></button></div>
+                <div className="team-presence">
+                  <div className="avatar-stack">{people.slice(0, 4).map((person) => <Avatar key={person.name} initials={person.initials} color={person.color} />)}<span className="avatar avatar-overflow">+4</span></div>
+                  <span><strong>6 of 8</strong> online</span>
+                  <span className="online-pulse" />
+                </div>
+                <div className="team-members">
+                  {[
+                    { ...people[0], activity: "Updated a task", time: "2m ago", dot: "purple" },
+                    { ...people[1], activity: "Added a comment", time: "18m ago", dot: "orange" },
+                    { ...people[2], activity: "Completed a task", time: "1h ago", dot: "green" },
+                  ].map((person) => (
+                    <div className="team-member" key={person.name}>
+                      <Avatar initials={person.initials} color={person.color} />
+                      <span className="member-copy"><strong>{person.name}</strong><small>{person.activity}</small></span>
+                      <span className={`activity-dot dot-${person.dot}`} />
+                      <small className="member-time">{person.time}</small>
+                    </div>
+                  ))}
+                </div>
+                <button className="team-link" onClick={() => navigateTo("Tasks")}>View team <ArrowRight size={14} /></button>
+              </section>
+
+              <section className="ai-panel">
+                <div className="ai-panel-top"><span className="ai-spark"><Sparkles size={16} /></span><span>WORKSPACE AI</span><span className="ai-new">NEW</span></div>
+                <h3>Your work, <span>in context.</span></h3>
+                <p>Ask a question and get answers from your projects, tasks, and docs.</p>
+                <button onClick={() => navigateTo("Analytics")}>Ask your workspace <ArrowRight size={15} /></button>
+                <div className="ai-orbit orbit-one" /><div className="ai-orbit orbit-two" />
+              </section>
+
+              <div className="security-note"><ShieldCheck size={16} /><span><strong>Your workspace is private</strong><small>Protected with enterprise-grade security</small></span><LockKeyhole size={14} /></div>
+            </aside>
+          </section>
+
+          <footer className="dashboard-footer"><span>© {new Date().getFullYear()} PulseWorks AI</span><span><a href="#privacy">Privacy</a><a href="#status"><span className="footer-status-dot" /> All systems operational</a><a href="#help">Help center</a></span></footer>
+          </>}
+        </div>
+      </main>
+      {showModal && <TaskModal onClose={() => setShowModal(false)} onCreate={createTask} />}
+    </div>
+  );
+}
+
+export default App;
