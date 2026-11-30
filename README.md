@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # PulseWorks AI
 
 A secure, collaborative workspace dashboard built with React, TypeScript, Vite, and Zod.
@@ -33,17 +32,19 @@ The endpoint must return a JSON array with this shape:
 ```
 
 Allowed assignees are Olivia Rhye, Phoenix Baker, Lana Steiner, Demi Wilkinson, and Candice Wu. Priority must be `Low`, `Medium`, or `High`; status must be `To do`, `In progress`, or `In review`. The task creation form validates a strict schema in the browser before adding a task locally. The system banner refreshes its last-checked time every 30 seconds.
-=======
-# PulseWorks AI
 
-A secure, collaborative workspace dashboard built with React, TypeScript, Vite, and Zod.
+## Backend API
 
-## Getting started
+The Express and MongoDB API is in `pulseworks-backend/`.
 
-1. Copy `.env.example` to `.env.local` and set values for your environment.
-2. Install dependencies with `npm install`.
-3. Start the development server with `npm run dev`.
-4. Create a production build with `npm run build`.
+1. Copy `pulseworks-backend/.env.example` to `pulseworks-backend/.env` and set `MONGODB_URI`.
+2. From `pulseworks-backend/`, run `npm install` and `npm run dev`.
+3. Set `VITE_API_BASE_URL=http://localhost:3000/api` in the frontend `.env.local`.
 
-The task creation form validates a strict schema in the browser before adding a task to the dashboard. The system banner refreshes its last-checked time every 30 seconds.
->>>>>>> 2e61635d5235209e70c9cd891433b996a7a129b5
+The API uses Helmet security headers, limits CORS to the exact origins in `CORS_ORIGINS` (default: `http://localhost:5173`), limits JSON request bodies to 10 KB, validates and trims allowlisted fields, and returns sanitized public objects. CRUD routes are:
+
+- `GET`, `POST` `/api/tasks`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/tasks/:id`
+- `GET`, `POST` `/api/users`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/users/:id`
+- `GET` `/api/health`
+
+Task responses match the frontend task format. User roles are `Admin`, `Manager`, and `Member`; task assignees, priorities, and statuses are restricted to the values used by the workspace UI. CORS is a browser policy, not API authentication; add authentication and authorization before exposing write endpoints to untrusted clients.
