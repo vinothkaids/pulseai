@@ -224,6 +224,11 @@ h1, h2, h3, p { margin-top: 0; }
 .form-field input:focus, .form-field select:focus, .form-field textarea:focus { border-color: #a39ae8; box-shadow: 0 0 0 3px rgba(126,111,225,.1); }
 .form-field [aria-invalid="true"] { border-color: #e49a9f; }
 .field-error { margin-top: -3px; color: #ce666f; font-size: 9px; }
+.attachment-field input { padding: 7px; }
+.attachment-name { color: #777689; font-size: 9px; }
+.submission-error { margin: -2px 0 12px; color: #ce666f; font-size: 10px; }
+.task-attachment { display: inline-flex; align-items: center; gap: 4px; margin-top: 5px; color: #796ce1; font-size: 9px; text-decoration: none; }
+.task-attachment:hover { text-decoration: underline; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .form-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 3px; padding-top: 15px; border-top: 1px solid #f0eff4; }
 .form-footer > span { display: flex; align-items: center; gap: 5px; color: #9695a5; font-size: 8px; }

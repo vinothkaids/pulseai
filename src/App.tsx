@@ -18,6 +18,7 @@ import {
   LockKeyhole,
   Menu,
   MoreHorizontal,
+  Paperclip,
   Plus,
   Search,
   Settings2,
@@ -27,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { z } from "zod";
-import { fetchWorkspaceTasks } from "./workspaceApi";
+import { createWorkspaceTask, fetchWorkspaceTasks } from "./workspaceApi";
 
 const taskSchema = z
   .object({
@@ -67,7 +68,7 @@ function dateAfterDays(days: number) {
 
 type TaskInput = z.infer<typeof taskSchema>;
 type TaskForm = z.input<typeof taskSchema>;
-type Task = TaskInput & { id: string; initials: string; color: string };
+type Task = TaskInput & { id: string; initials: string; color: string; attachmentUrl?: string };
 
 const initialTasks: Task[] = [
   {
@@ -316,6 +317,7 @@ function TaskCard({ task }: { task: Task }) {
         <div className="task-copy">
           <h3>{task.title}</h3>
           <p>{task.id} <span>·</span> {task.description}</p>
+          {task.attachmentUrl && <a className="task-attachment" href={task.attachmentUrl} target="_blank" rel="noreferrer"><Paperclip size={12} /> View attachment</a>}
         </div>
       </div>
       <div className={`task-status status-${task.status.toLowerCase().replace(" ", "-")}`}>
@@ -337,7 +339,7 @@ function TaskModal({
   onCreate,
 }: {
   onClose: () => void;
-  onCreate: (task: TaskInput) => void;
+  onCreate: (task: TaskInput, attachment?: File) => Promise<void>;
 }) {
   const [form, setForm] = useState<TaskForm>({
     title: "",
@@ -348,20 +350,33 @@ function TaskModal({
     status: "To do",
   });
   const [errors, setErrors] = useState<Partial<Record<keyof TaskInput, string>>>({});
+  const [attachment, setAttachment] = useState<File>();
+  const [attachmentError, setAttachmentError] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   function updateField<K extends keyof TaskForm>(key: K, value: TaskForm[K]) {
     setForm((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (attachmentError) return;
     const result = taskSchema.safeParse(form);
     if (!result.success) {
       setErrors(Object.fromEntries(result.error.issues.map((issue) => [issue.path[0] as keyof TaskInput, issue.message])));
       return;
     }
-    onCreate(result.data);
+    setIsSubmitting(true);
+    setSubmitError("");
+    try {
+      await onCreate(result.data, attachment);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "The task could not be created.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -413,9 +428,37 @@ function TaskModal({
               </select>
             </label>
           </div>
+          <label className="form-field attachment-field">
+            <span>Image attachment <small>Optional · max 5 MB</small></span>
+            <input
+              type="file"
+              accept="image/*"
+              aria-invalid={Boolean(attachmentError)}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                setAttachmentError("");
+                setAttachment(undefined);
+                if (!file) return;
+                if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
+                  setAttachmentError("Choose a raster image file.");
+                  event.target.value = "";
+                  return;
+                }
+                if (file.size > 5 * 1024 * 1024) {
+                  setAttachmentError("Choose an image that is 5 MB or smaller.");
+                  event.target.value = "";
+                  return;
+                }
+                setAttachment(file);
+              }}
+            />
+            {attachment && <small className="attachment-name">{attachment.name}</small>}
+            {attachmentError && <small className="field-error">{attachmentError}</small>}
+          </label>
+          {submitError && <div className="submission-error" role="alert">{submitError}</div>}
           <div className="form-footer">
             <span><LockKeyhole size={13} /> Only workspace members can see this task</span>
-            <div><button type="button" className="button button-quiet" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary"><Plus size={16} /> Create task</button></div>
+            <div><button type="button" className="button button-quiet" onClick={onClose} disabled={isSubmitting}>Cancel</button><button type="submit" className="button button-primary" disabled={isSubmitting}><Plus size={16} /> {isSubmitting ? "Creating..." : "Create task"}</button></div>
           </div>
         </form>
       </section>
@@ -606,16 +649,28 @@ function App() {
     window.location.hash = page === "Overview" ? "" : page.toLowerCase();
   }
 
-  function createTask(input: TaskInput) {
+  async function createTask(input: TaskInput, attachment?: File) {
+    if (attachment && !apiBaseUrl) {
+      throw new Error("Configure the tasks API to upload and save task attachments.");
+    }
     const owner = people.find((person) => person.name === input.assignee);
     if (!owner) throw new Error(`No workspace profile exists for ${input.assignee}.`);
-    setTasks((current) => {
-      const lastSequence = current.reduce((max, task) => {
-        const match = /^PW-(\d+)$/.exec(task.id);
+
+    let task: Task;
+    if (apiBaseUrl) {
+      const createdTask = await createWorkspaceTask(apiBaseUrl, input, attachment);
+      task = { ...createdTask, initials: owner.initials, color: owner.color };
+      setApiState((current) => current.status === "connected"
+        ? { status: "connected", taskCount: current.taskCount + 1 }
+        : current);
+    } else {
+      const lastSequence = tasks.reduce((max, currentTask) => {
+        const match = /^PW-(\d+)$/.exec(currentTask.id);
         return match ? Math.max(max, Number(match[1])) : max;
       }, 2048);
-      return [{ ...input, id: `PW-${lastSequence + 1}`, initials: owner.initials, color: owner.color }, ...current];
-    });
+      task = { ...input, id: `PW-${lastSequence + 1}`, initials: owner.initials, color: owner.color };
+    }
+    setTasks((current) => [task, ...current]);
     setShowModal(false);
   }
 

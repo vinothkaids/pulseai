@@ -1,10 +1,24 @@
 import { Router } from "express";
+import multer from "multer";
 import mongoose from "mongoose";
 import { Task } from "../models/Task.js";
 import { asyncHandler, HttpError } from "../middleware/errors.js";
 import { taskCreateSchema, taskUpdateSchema } from "../validation/schemas.js";
+import { uploadTaskImage } from "../services/cloudinary.js";
 
 const router = Router();
+const maxImageSize = 5 * 1024 * 1024;
+const imageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: maxImageSize, files: 1, fields: 6, fieldSize: 10 * 1024 },
+  fileFilter(req, file, callback) {
+    if (!file.mimetype.startsWith("image/") || file.mimetype === "image/svg+xml") {
+      callback(new HttpError(400, "Task attachments must be raster images."));
+      return;
+    }
+    callback(null, true);
+  },
+});
 
 function publicTask(task) {
   return {
@@ -15,6 +29,7 @@ function publicTask(task) {
     priority: task.priority,
     dueDate: task.dueDate,
     status: task.status,
+    ...(task.attachmentUrl ? { attachmentUrl: task.attachmentUrl } : {}),
   };
 }
 
@@ -27,9 +42,13 @@ router.get("/", asyncHandler(async (req, res) => {
   res.json(tasks.map(publicTask));
 }));
 
-router.post("/", asyncHandler(async (req, res) => {
+router.post("/", (req, res, next) => {
+  if (req.is("multipart/form-data")) return imageUpload.single("attachment")(req, res, next);
+  return next();
+}, asyncHandler(async (req, res) => {
   const input = taskCreateSchema.parse(req.body);
-  const task = await Task.create(input);
+  const attachmentUrl = req.file ? await uploadTaskImage(req.file.buffer) : undefined;
+  const task = await Task.create({ ...input, ...(attachmentUrl ? { attachmentUrl } : {}) });
   res.status(201).json(publicTask(task));
 }));
 

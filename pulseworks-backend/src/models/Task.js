@@ -26,6 +26,20 @@ const taskSchema = new mongoose.Schema(
       },
     },
     status: { type: String, required: true, enum: TASK_STATUSES },
+    attachmentUrl: {
+      type: String,
+      validate: {
+        validator: (value) => {
+          try {
+            const url = new URL(value);
+            return url.protocol === "https:" && (url.hostname === "cloudinary.com" || url.hostname.endsWith(".cloudinary.com"));
+          } catch {
+            return false;
+          }
+        },
+        message: "attachmentUrl must be an HTTPS Cloudinary URL.",
+      },
+    },
   },
   { timestamps: true, versionKey: false, strict: "throw" },
 );

@@ -31,17 +31,17 @@ The endpoint must return a JSON array with this shape:
 ]
 ```
 
-Allowed assignees are Olivia Rhye, Phoenix Baker, Lana Steiner, Demi Wilkinson, and Candice Wu. Priority must be `Low`, `Medium`, or `High`; status must be `To do`, `In progress`, or `In review`. The task creation form validates a strict schema in the browser before adding a task locally. The system banner refreshes its last-checked time every 30 seconds.
+Allowed assignees are Olivia Rhye, Phoenix Baker, Lana Steiner, Demi Wilkinson, and Candice Wu. Priority must be `Low`, `Medium`, or `High`; status must be `To do`, `In progress`, or `In review`. The task creation form validates a strict schema in the browser, then creates tasks through `POST /tasks` when the API is configured; without an API it continues to add sample tasks locally. Image attachments require the API. The system banner refreshes its last-checked time every 30 seconds.
 
 ## Backend API
 
 The Express and MongoDB API is in `pulseworks-backend/`.
 
-1. Copy `pulseworks-backend/.env.example` to `pulseworks-backend/.env` and set `MONGODB_URI`.
+1. Copy `pulseworks-backend/.env.example` to `pulseworks-backend/.env` and set `MONGODB_URI`; set `CLOUDINARY_URL` to enable image uploads.
 2. From `pulseworks-backend/`, run `npm install` and `npm run dev`.
 3. Set `VITE_API_BASE_URL=http://localhost:3000/api` in the frontend `.env.local`.
 
-The API uses Helmet security headers, limits CORS to the exact origins in `CORS_ORIGINS` (default: `http://localhost:5173`), limits JSON request bodies to 10 KB, validates and trims allowlisted fields, and returns sanitized public objects. CRUD routes are:
+The API uses Helmet security headers, limits CORS to the exact origins in `CORS_ORIGINS` (default: `http://localhost:5173`), limits JSON request bodies to 10 KB, validates and trims allowlisted fields, and returns sanitized public objects. Task creation accepts an optional raster image attachment up to 5 MB; the backend uploads it to Cloudinary over HTTPS and stores the returned secure URL in MongoDB. Configure `CLOUDINARY_URL` only in the backend environment. CRUD routes are:
 
 - `GET`, `POST` `/api/tasks`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/tasks/:id`
 - `GET`, `POST` `/api/users`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/users/:id`

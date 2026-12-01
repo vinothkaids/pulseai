@@ -6,6 +6,7 @@ import {
   userCreateSchema,
   userUpdateSchema,
 } from "../src/validation/schemas.js";
+import { Task } from "../src/models/Task.js";
 
 const validTask = {
   title: "Finalize product roadmap",
@@ -24,6 +25,14 @@ test("task input is trimmed and unknown properties are rejected", () => {
 test("task dates and empty partial updates are rejected", () => {
   assert.equal(taskCreateSchema.safeParse({ ...validTask, dueDate: "2026-02-30" }).success, false);
   assert.equal(taskUpdateSchema.safeParse({}).success, false);
+});
+
+test("task attachments accept only HTTPS Cloudinary URLs", () => {
+  const task = new Task({ ...validTask, attachmentUrl: "https://res.cloudinary.com/demo/image/upload/task.png" });
+  assert.equal(task.validateSync(), undefined);
+
+  const insecureTask = new Task({ ...validTask, attachmentUrl: "http://res.cloudinary.com/demo/image/upload/task.png" });
+  assert.equal(insecureTask.validateSync().errors.attachmentUrl.message, "attachmentUrl must be an HTTPS Cloudinary URL.");
 });
 
 test("user emails are normalized and unknown properties are rejected", () => {

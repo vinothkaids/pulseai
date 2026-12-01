@@ -38,6 +38,13 @@ export function errorHandler(error, req, res, next) {
     return res.status(413).json({ error: "Request body exceeds the 10 KB limit." });
   }
 
+  if (error?.name === "MulterError") {
+    if (error.code === "LIMIT_FILE_SIZE") {
+      return res.status(413).json({ error: "Task attachments must be 5 MB or smaller." });
+    }
+    return res.status(400).json({ error: "The attachment upload request is invalid." });
+  }
+
   if (error?.code === 11000) {
     return res.status(409).json({ error: "A user with that email already exists." });
   }

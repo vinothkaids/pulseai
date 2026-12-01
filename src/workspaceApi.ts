@@ -9,12 +9,23 @@ const apiTaskSchema = z
     priority: z.enum(["Low", "Medium", "High"]),
     dueDate: z.string().refine(isCalendarDate, "Expected dueDate in YYYY-MM-DD format."),
     status: z.enum(["In progress", "To do", "In review"]),
+    attachmentUrl: z.string().url().refine((value) => {
+      try {
+        const url = new URL(value);
+        return url.protocol === "https:" && (url.hostname === "cloudinary.com" || url.hostname.endsWith(".cloudinary.com"));
+      } catch {
+        return false;
+      }
+    }, "Expected an HTTPS Cloudinary attachment URL.").optional(),
   })
   .strict();
 
 const apiTasksSchema = z.array(apiTaskSchema).max(500);
 
 export type ApiTask = z.infer<typeof apiTaskSchema>;
+export type ApiTaskInput = Omit<ApiTask, "id" | "attachmentUrl">;
+
+const apiTaskResponseSchema = apiTaskSchema;
 
 function isCalendarDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -69,5 +80,44 @@ export async function fetchWorkspaceTasks(apiBaseUrl: string, signal: AbortSigna
     throw new Error("The tasks API response did not match the documented task format.");
   }
 
+  return result.data;
+}
+
+export async function createWorkspaceTask(
+  apiBaseUrl: string,
+  task: ApiTaskInput,
+  attachment?: File,
+): Promise<ApiTask> {
+  const body = attachment ? new FormData() : JSON.stringify(task);
+  if (attachment && body instanceof FormData) {
+    Object.entries(task).forEach(([key, value]) => body.append(key, value));
+    body.append("attachment", attachment);
+  }
+
+  const response = await fetch(tasksUrl(apiBaseUrl), {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      ...(attachment ? {} : { "Content-Type": "application/json" }),
+    },
+    body,
+    credentials: "omit",
+    cache: "no-store",
+    redirect: "error",
+  });
+
+  if (!response.ok) {
+    throw new Error(`The tasks API returned HTTP ${response.status} while creating the task.`);
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!/^application\/(?:[\w.-]+\+)?json\b/i.test(contentType)) {
+    throw new Error("The tasks API response was not JSON.");
+  }
+
+  const result = apiTaskResponseSchema.safeParse(await response.json());
+  if (!result.success) {
+    throw new Error("The tasks API response did not match the documented task format.");
+  }
   return result.data;
 }
