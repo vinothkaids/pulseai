@@ -16,6 +16,7 @@ import {
   Gauge,
   LayoutDashboard,
   LockKeyhole,
+  LogOut,
   Menu,
   MoreHorizontal,
   Paperclip,
@@ -28,7 +29,16 @@ import {
   X,
 } from "lucide-react";
 import { z } from "zod";
-import { createWorkspaceTask, fetchWorkspaceTasks } from "./workspaceApi";
+import {
+  createWorkspaceTask,
+  fetchCurrentUser,
+  fetchWorkspaceTasks,
+  login,
+  logout,
+  register,
+  WorkspaceApiError,
+  type AuthUser,
+} from "./workspaceApi";
 
 const taskSchema = z
   .object({
@@ -188,12 +198,16 @@ function Sidebar({
   isOpen,
   onClose,
   taskCount,
+  user,
+  onLogout,
 }: {
   activeNav: WorkspacePage;
   onNavigate: (label: WorkspacePage) => void;
   isOpen: boolean;
   onClose: () => void;
   taskCount: number;
+  user: AuthUser | null;
+  onLogout: () => void;
 }) {
   return (
     <>
@@ -253,16 +267,16 @@ function Sidebar({
           <button className="nav-item"><CircleHelp size={18} strokeWidth={1.8} /><span>Help & support</span></button>
         </div>
         <div className="sidebar-profile">
-          <Avatar initials="AC" color="navy" />
-          <span className="profile-info"><strong>Alex Chen</strong><small>alex@pulseworks.ai</small></span>
-          <MoreHorizontal size={19} />
+          <Avatar initials={user?.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() ?? "AC"} color="navy" />
+          <span className="profile-info"><strong>{user?.name ?? "Alex Chen"}</strong><small>{user?.role ?? "Demo workspace"}</small></span>
+          {user && <button className="profile-logout" onClick={onLogout} aria-label="Sign out"><LogOut size={15} /></button>}
         </div>
       </aside>
     </>
   );
 }
 
-function Navbar({ onMenu, activePage }: { onMenu: () => void; activePage: WorkspacePage }) {
+function Navbar({ onMenu, activePage, user }: { onMenu: () => void; activePage: WorkspacePage; user: AuthUser | null }) {
   return (
     <header className="topbar">
       <button className="mobile-menu icon-button" aria-label="Open navigation" onClick={onMenu}><Menu size={20} /></button>
@@ -274,7 +288,7 @@ function Navbar({ onMenu, activePage }: { onMenu: () => void; activePage: Worksp
         <button className="icon-button notification-button" aria-label="Notifications">
           <Bell size={19} /><span className="notification-dot" />
         </button>
-        <Avatar initials="AC" color="navy" className="topbar-avatar" />
+        <Avatar initials={user?.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() ?? "AC"} color="navy" className="topbar-avatar" />
       </div>
     </header>
   );
@@ -547,7 +561,7 @@ function AnalyticsPage({ tasks }: { tasks: Task[] }) {
   );
 }
 
-function SettingsPage({ apiState, apiConfigured }: { apiState: ApiState; apiConfigured: boolean }) {
+function SettingsPage({ apiState, apiConfigured, user, onLogout }: { apiState: ApiState; apiConfigured: boolean; user: AuthUser | null; onLogout: () => void }) {
   const connectionLabel = {
     unconfigured: "Not configured",
     loading: "Connecting",
@@ -565,15 +579,74 @@ function SettingsPage({ apiState, apiConfigured }: { apiState: ApiState; apiConf
         </div>
       </section>
       <section className="settings-panel panel">
+        {user && <>
+          <div className="settings-heading"><span className="settings-icon"><ShieldCheck size={18} /></span><div><h2>Signed-in account</h2><p>{user.name} · {user.email}</p></div><span className={`role-badge role-${user.role.toLowerCase()}`}>{user.role}</span></div>
+          <p className="settings-hint">{user.role === "Admin" ? "Admins can manage user accounts and delete workspace tasks." : "Members can access and update workspace tasks."} <button className="text-button" onClick={onLogout}>Sign out</button></p>
+        </>}
         <div className="settings-heading"><span className="settings-icon"><Activity size={18} /></span><div><h2>External task API</h2><p>Workspace task data is validated before it is shown.</p></div></div>
         <dl className="settings-details">
           <div><dt>Configuration</dt><dd><code>VITE_API_BASE_URL</code>{apiConfigured ? " is set" : " is not set"}</dd></div>
           <div><dt>Connection</dt><dd><span className={`connection-dot connection-${apiState.status}`} />{connectionLabel}</dd></div>
           {apiState.status === "connected" && <div><dt>Tasks received</dt><dd>{apiState.taskCount}</dd></div>}
         </dl>
-        <p className="settings-hint">Set the base URL in <code>.env.local</code>. PulseWorks requests <code>GET /tasks</code>, accepts HTTPS endpoints (or localhost during development), omits credentials, and never accepts API keys in the URL.</p>
+        <p className="settings-hint">Set the base URL in <code>.env.local</code>. PulseWorks requests <code>GET /tasks</code> over HTTPS (or localhost during development) and sends only the HttpOnly session cookie; never put API keys in the URL.</p>
       </section>
     </>
+  );
+}
+
+function AuthScreen({
+  apiBaseUrl,
+  initialError,
+  onAuthenticate,
+}: {
+  apiBaseUrl: string;
+  initialError: string;
+  onAuthenticate: (user: AuthUser) => void;
+}) {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState(initialError);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+    try {
+      const user = mode === "login"
+        ? await login(apiBaseUrl, email, password)
+        : await register(apiBaseUrl, name, email, password);
+      onAuthenticate(user);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Authentication failed. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <div className="auth-brand"><div className="brand-mark"><span /><span /><span /></div><span>pulseworks<span className="brand-ai">.ai</span></span></div>
+        <p className="auth-eyebrow">YOUR TEAM WORKSPACE</p>
+        <h1>{mode === "login" ? "Welcome back" : "Create your account"}</h1>
+        <p className="auth-description">{mode === "login" ? "Sign in to continue to your workspace." : "Join PulseWorks. New accounts start with Member access."}</p>
+        <form className="auth-form" onSubmit={handleSubmit}>
+          {mode === "register" && <label className="form-field"><span>Your name</span><input autoComplete="name" required minLength={2} maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>}
+          <label className="form-field"><span>Email address</span><input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+          <label className="form-field"><span>Password</span><input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required minLength={8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          {error && <div className="submission-error" role="alert">{error}</div>}
+          <button type="submit" className="button button-primary auth-submit" disabled={submitting}>{submitting ? "Please wait..." : mode === "login" ? "Sign in" : "Create account"}</button>
+        </form>
+        <p className="auth-toggle">{mode === "login" ? "New to PulseWorks?" : "Already have an account?"}{" "}
+          <button className="text-button" onClick={() => { setError(""); setMode(mode === "login" ? "register" : "login"); }}> {mode === "login" ? "Create an account" : "Sign in"}</button>
+        </p>
+        <div className="auth-security"><LockKeyhole size={14} /> Your session is protected with a secure HttpOnly cookie.</div>
+      </section>
+    </main>
   );
 }
 
@@ -584,6 +657,9 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState("All tasks");
   const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() ?? "";
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authReady, setAuthReady] = useState(!apiBaseUrl);
+  const [authError, setAuthError] = useState("");
   const [apiState, setApiState] = useState<ApiState>({ status: apiBaseUrl ? "loading" : "unconfigured" });
   const taskCount = tasks.length;
   const dateLabel = new Date().toLocaleDateString("en-US", {
@@ -593,6 +669,27 @@ function App() {
     year: "numeric",
   }).toUpperCase();
   const visibleTasks = taskFilter === "All tasks" ? tasks : tasks.filter((task) => task.status === taskFilter);
+
+  useEffect(() => {
+    if (!apiBaseUrl) {
+      setAuthReady(true);
+      return;
+    }
+    const controller = new AbortController();
+    fetchCurrentUser(apiBaseUrl, controller.signal)
+      .then((user) => {
+        setAuthUser(user);
+        setAuthError("");
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setAuthError(error instanceof Error ? error.message : "Unable to check your session.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAuthReady(true);
+      });
+    return () => controller.abort();
+  }, [apiBaseUrl]);
 
   useEffect(() => {
     const syncPage = () => setActiveNav(pageFromHash(window.location.hash));
@@ -605,6 +702,7 @@ function App() {
       setApiState({ status: "unconfigured" });
       return;
     }
+    if (!authUser) return;
 
     const controller = new AbortController();
     let disposed = false;
@@ -628,6 +726,10 @@ function App() {
       })
       .catch((error: unknown) => {
         if (disposed) return;
+        if (error instanceof WorkspaceApiError && error.status === 401) {
+          setAuthUser(null);
+          return;
+        }
         setApiState({
           status: "error",
           message: timedOut
@@ -642,7 +744,7 @@ function App() {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, authUser]);
 
   function navigateTo(page: WorkspacePage) {
     setActiveNav(page);
@@ -658,7 +760,13 @@ function App() {
 
     let task: Task;
     if (apiBaseUrl) {
-      const createdTask = await createWorkspaceTask(apiBaseUrl, input, attachment);
+      let createdTask;
+      try {
+        createdTask = await createWorkspaceTask(apiBaseUrl, input, attachment);
+      } catch (error) {
+        if (error instanceof WorkspaceApiError && error.status === 401) setAuthUser(null);
+        throw error;
+      }
       task = { ...createdTask, initials: owner.initials, color: owner.color };
       setApiState((current) => current.status === "connected"
         ? { status: "connected", taskCount: current.taskCount + 1 }
@@ -674,17 +782,38 @@ function App() {
     setShowModal(false);
   }
 
+  async function handleLogout() {
+    try {
+      await logout(apiBaseUrl);
+      setAuthUser(null);
+      setAuthError("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Unable to sign out.");
+    }
+  }
+
+  if (apiBaseUrl && !authReady) {
+    return <main className="auth-page"><div className="auth-loading" role="status">Checking your session...</div></main>;
+  }
+  if (apiBaseUrl && !authUser) {
+    return <AuthScreen
+      apiBaseUrl={apiBaseUrl}
+      initialError={authError}
+      onAuthenticate={(user) => { setAuthUser(user); setAuthError(""); }}
+    />;
+  }
+
   return (
     <div className="app-shell">
-      <Sidebar activeNav={activeNav} onNavigate={navigateTo} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} taskCount={taskCount} />
+      <Sidebar activeNav={activeNav} onNavigate={navigateTo} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} taskCount={taskCount} user={authUser} onLogout={handleLogout} />
       <main className="main-shell">
-        <Navbar onMenu={() => setSidebarOpen(true)} activePage={activeNav} />
+        <Navbar onMenu={() => setSidebarOpen(true)} activePage={activeNav} user={authUser} />
         <div className="dashboard-content">
           <SystemBanner />
           {apiState.status === "error" && <div className="api-alert" role="alert"><ShieldCheck size={15} />{apiState.message}</div>}
           {activeNav === "Tasks" && <TasksPage tasks={tasks} filter={taskFilter} onFilterChange={setTaskFilter} onCreateTask={() => setShowModal(true)} />}
           {activeNav === "Analytics" && <AnalyticsPage tasks={tasks} />}
-          {activeNav === "Settings" && <SettingsPage apiState={apiState} apiConfigured={Boolean(apiBaseUrl)} />}
+          {activeNav === "Settings" && <SettingsPage apiState={apiState} apiConfigured={Boolean(apiBaseUrl)} user={authUser} onLogout={handleLogout} />}
           {activeNav === "Overview" && <>
           <section className="welcome-row">
             <div>

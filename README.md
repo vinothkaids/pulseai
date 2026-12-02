@@ -13,7 +13,7 @@ The workspace includes Overview, Tasks, Analytics, and Settings pages. Navigatio
 
 ## Tasks API
 
-Set `VITE_API_BASE_URL` in `.env.local` to enable live task data. PulseWorks makes a credential-free `GET {base URL}/tasks` request on startup; HTTPS is required except for localhost development. Do not put API keys or other credentials in the URL. The client rejects redirects, validates the JSON response with Zod, and limits the response to 500 tasks. If the API is unavailable or returns invalid data, the app displays the error and keeps the sample tasks available.
+Set `VITE_API_BASE_URL` in `.env.local` to connect to the live workspace. With an API URL configured, users must register or sign in before entering the workspace; task requests use the HttpOnly session cookie and never expose the JWT to JavaScript. HTTPS is required except for localhost development. Do not put API keys or other credentials in the URL. The client rejects redirects, validates the JSON response with Zod, and limits the response to 500 tasks. If the task API is unavailable or returns invalid data after sign-in, the app displays the error and keeps sample tasks available. Without an API URL, the app runs in local demo mode.
 
 The endpoint must return a JSON array with this shape:
 
@@ -37,14 +37,24 @@ Allowed assignees are Olivia Rhye, Phoenix Baker, Lana Steiner, Demi Wilkinson, 
 
 The Express and MongoDB API is in `pulseworks-backend/`.
 
-1. Copy `pulseworks-backend/.env.example` to `pulseworks-backend/.env` and set `MONGODB_URI`; set `CLOUDINARY_URL` to enable image uploads.
+1. Copy `pulseworks-backend/.env.example` to `pulseworks-backend/.env`, set `MONGODB_URI`, and replace `AUTH_JWT_SECRET` with at least 32 random characters; set `CLOUDINARY_URL` to enable image uploads.
 2. From `pulseworks-backend/`, run `npm install` and `npm run dev`.
 3. Set `VITE_API_BASE_URL=http://localhost:3000/api` in the frontend `.env.local`.
 
-The API uses Helmet security headers, limits CORS to the exact origins in `CORS_ORIGINS` (default: `http://localhost:5173`), limits JSON request bodies to 10 KB, validates and trims allowlisted fields, and returns sanitized public objects. Task creation accepts an optional raster image attachment up to 5 MB; the backend uploads it to Cloudinary over HTTPS and stores the returned secure URL in MongoDB. Configure `CLOUDINARY_URL` only in the backend environment. CRUD routes are:
+Registration and login are available in the app when `VITE_API_BASE_URL` is configured. Registration creates a `Member` account; passwords are stored as scrypt hashes. Login sets a signed, one-hour JWT in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production), and logout clears it. The API never returns the password hash or JWT to browser JavaScript. The cookie is sent only to the API; keep the frontend and API on HTTPS in production and configure `CORS_ORIGINS` to the exact frontend origin.
 
-- `GET`, `POST` `/api/tasks`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/tasks/:id`
-- `GET`, `POST` `/api/users`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/users/:id`
+The API uses Helmet security headers, credentialed CORS limited to the exact origins in `CORS_ORIGINS` (default: `http://localhost:5173`), limits JSON request bodies to 10 KB, validates and trims allowlisted fields, and returns sanitized public objects. Task creation accepts an optional raster image attachment up to 5 MB; the backend uploads it to Cloudinary over HTTPS and stores the returned secure URL in MongoDB. Configure `CLOUDINARY_URL` only in the backend environment. The API enforces these roles on the server:
+
+- `Member`: read, create, and update shared workspace tasks.
+- `Admin`: all member task permissions, task deletion, and all user-management routes.
+
+To establish the first administrator, register the first account and promote it directly in MongoDB, for example with `db.users.updateOne({ email: "admin@example.com" }, { $set: { role: "Admin" } })` in `mongosh`. Public registration cannot select a role. Admins can create accounts with `POST /api/users`; user-management requests require an Admin session.
+
+Routes:
+
+- `POST` `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`; `GET` `/api/auth/me`
+- Authenticated `GET`, `POST` `/api/tasks`; `GET`, `PUT`, `PATCH` `/api/tasks/:id`; Admin-only `DELETE` `/api/tasks/:id`
+- Admin-only `GET`, `POST` `/api/users`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/users/:id`
 - `GET` `/api/health`
 
-Task responses match the frontend task format. User roles are `Admin`, `Manager`, and `Member`; task assignees, priorities, and statuses are restricted to the values used by the workspace UI. CORS is a browser policy, not API authentication; add authentication and authorization before exposing write endpoints to untrusted clients.
+Task responses match the frontend task format. Task assignees, priorities, and statuses are restricted to the values used by the workspace UI. Without an API URL configured, the frontend remains in its local sample-data demo mode.

@@ -3,10 +3,12 @@ import multer from "multer";
 import mongoose from "mongoose";
 import { Task } from "../models/Task.js";
 import { asyncHandler, HttpError } from "../middleware/errors.js";
+import { requireAuth, requireRole } from "../middleware/auth.js";
 import { taskCreateSchema, taskUpdateSchema } from "../validation/schemas.js";
 import { uploadTaskImage } from "../services/cloudinary.js";
 
 const router = Router();
+router.use(requireAuth);
 const maxImageSize = 5 * 1024 * 1024;
 const imageUpload = multer({
   storage: multer.memoryStorage(),
@@ -75,7 +77,7 @@ async function updateTask(req, res) {
 router.put("/:id", asyncHandler(updateTask));
 router.patch("/:id", asyncHandler(updateTask));
 
-router.delete("/:id", asyncHandler(async (req, res) => {
+router.delete("/:id", requireRole("Admin"), asyncHandler(async (req, res) => {
   parseId(req.params.id);
   const task = await Task.findByIdAndDelete(req.params.id).exec();
   if (!task) throw new HttpError(404, "Task not found.");

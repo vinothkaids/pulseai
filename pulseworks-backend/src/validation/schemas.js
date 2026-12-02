@@ -28,6 +28,18 @@ export const userCreateSchema = z.object({
   active: z.boolean().default(true),
 }).strict();
 
+const password = z.string().min(8).max(128);
+
+export const userRegistrationSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+  password,
+}).strict();
+
+export const adminUserCreateSchema = userRegistrationSchema.extend({
+  role: z.enum(USER_ROLES).default("Member"),
+}).strict();
+
 export const userUpdateSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()).optional(),

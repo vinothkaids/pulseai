@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import {
   taskCreateSchema,
   taskUpdateSchema,
+  userRegistrationSchema,
   userCreateSchema,
   userUpdateSchema,
 } from "../src/validation/schemas.js";
 import { Task } from "../src/models/Task.js";
+import { publicUserRole } from "../src/models/User.js";
 
 const validTask = {
   title: "Finalize product roadmap",
@@ -43,4 +45,21 @@ test("user emails are normalized and unknown properties are rejected", () => {
     active: true,
   });
   assert.equal(userUpdateSchema.safeParse({ email: "valid@example.com", passwordHash: "secret" }).success, false);
+});
+
+test("public registration always creates a member and enforces password length", () => {
+  const input = userRegistrationSchema.parse({
+    name: "Ada Lovelace",
+    email: "ADA@example.com",
+    password: "a-secure-password",
+  });
+
+  assert.equal(input.email, "ada@example.com");
+  assert.equal(userRegistrationSchema.safeParse({ ...input, role: "Admin" }).success, false);
+  assert.equal(userRegistrationSchema.safeParse({ ...input, password: "short" }).success, false);
+});
+
+test("legacy manager accounts resolve to member permissions", () => {
+  assert.equal(publicUserRole("Manager"), "Member");
+  assert.equal(publicUserRole("Admin"), "Admin");
 });

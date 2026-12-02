@@ -26,6 +26,21 @@ export type ApiTask = z.infer<typeof apiTaskSchema>;
 export type ApiTaskInput = Omit<ApiTask, "id" | "attachmentUrl">;
 
 const apiTaskResponseSchema = apiTaskSchema;
+const authUserSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  email: z.string().email(),
+  role: z.enum(["Admin", "Member"]),
+}).strict();
+
+export type AuthUser = z.infer<typeof authUserSchema>;
+
+export class WorkspaceApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "WorkspaceApiError";
+  }
+}
 
 function isCalendarDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -33,7 +48,7 @@ function isCalendarDate(value: string) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function tasksUrl(apiBaseUrl: string) {
+function apiUrl(apiBaseUrl: string, endpoint: string) {
   let baseUrl: URL;
   try {
     baseUrl = new URL(apiBaseUrl);
@@ -53,21 +68,88 @@ function tasksUrl(apiBaseUrl: string) {
   }
 
   baseUrl.pathname = `${baseUrl.pathname.replace(/\/+$/, "")}/`;
-  return new URL("tasks", baseUrl);
+  return new URL(endpoint, baseUrl);
+}
+
+function tasksUrl(apiBaseUrl: string) {
+  return apiUrl(apiBaseUrl, "tasks");
+}
+
+async function authRequest(apiBaseUrl: string, endpoint: string, body?: object): Promise<AuthUser> {
+  const response = await fetch(apiUrl(apiBaseUrl, `auth/${endpoint}`), {
+    method: body ? "POST" : "GET",
+    headers: {
+      Accept: "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null) as { error?: unknown } | null;
+    throw new WorkspaceApiError(
+      typeof result?.error === "string" ? result.error : `The authentication API returned HTTP ${response.status}.`,
+      response.status,
+    );
+  }
+  const result = authUserSchema.safeParse(await response.json());
+  if (!result.success) throw new Error("The authentication API response was invalid.");
+  return result.data;
+}
+
+export async function fetchCurrentUser(apiBaseUrl: string, signal?: AbortSignal): Promise<AuthUser | null> {
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(apiBaseUrl, "auth/me"), {
+      headers: { Accept: "application/json" },
+      credentials: "include",
+      cache: "no-store",
+      redirect: "error",
+      signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new Error("The authentication API could not be reached.");
+  }
+  if (response.status === 401) return null;
+  if (!response.ok) throw new WorkspaceApiError(`The authentication API returned HTTP ${response.status}.`, response.status);
+  const result = authUserSchema.safeParse(await response.json());
+  if (!result.success) throw new Error("The authentication API response was invalid.");
+  return result.data;
+}
+
+export function login(apiBaseUrl: string, email: string, password: string) {
+  return authRequest(apiBaseUrl, "login", { email, password });
+}
+
+export function register(apiBaseUrl: string, name: string, email: string, password: string) {
+  return authRequest(apiBaseUrl, "register", { name, email, password });
+}
+
+export async function logout(apiBaseUrl: string): Promise<void> {
+  const response = await fetch(apiUrl(apiBaseUrl, "auth/logout"), {
+    method: "POST",
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) throw new WorkspaceApiError(`The authentication API returned HTTP ${response.status}.`, response.status);
 }
 
 export async function fetchWorkspaceTasks(apiBaseUrl: string, signal: AbortSignal): Promise<ApiTask[]> {
   const response = await fetch(tasksUrl(apiBaseUrl), {
     method: "GET",
     headers: { Accept: "application/json" },
-    credentials: "omit",
+    credentials: "include",
     cache: "no-store",
     redirect: "error",
     signal,
   });
 
   if (!response.ok) {
-    throw new Error(`The tasks API returned HTTP ${response.status}.`);
+    throw new WorkspaceApiError(`The tasks API returned HTTP ${response.status}.`, response.status);
   }
 
   const contentType = response.headers.get("content-type") ?? "";
@@ -101,13 +183,13 @@ export async function createWorkspaceTask(
       ...(attachment ? {} : { "Content-Type": "application/json" }),
     },
     body,
-    credentials: "omit",
+    credentials: "include",
     cache: "no-store",
     redirect: "error",
   });
 
   if (!response.ok) {
-    throw new Error(`The tasks API returned HTTP ${response.status} while creating the task.`);
+    throw new WorkspaceApiError(`The tasks API returned HTTP ${response.status} while creating the task.`, response.status);
   }
 
   const contentType = response.headers.get("content-type") ?? "";

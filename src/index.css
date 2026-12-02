@@ -65,6 +65,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sidebar-links { gap: 0; padding-bottom: 11px; border-bottom: 1px solid #323247; }
 .sidebar-links .nav-item { height: 35px; }
 .sidebar-profile { display: flex; align-items: center; gap: 9px; padding: 14px 5px 0; }
+.profile-logout { display: grid; width: 28px; height: 28px; place-items: center; color: #9291a6; border: 0; border-radius: 6px; background: transparent; }
+.profile-logout:hover { color: white; background: #302f46; }
 .sidebar-profile > svg { color: #77768b; }
 .avatar { display: inline-grid; flex: 0 0 auto; width: 29px; height: 29px; place-items: center; border: 2px solid #fff; border-radius: 50%; font-size: 9px; font-weight: 700; }
 .sidebar .avatar { border-color: #29293d; }
@@ -194,6 +196,10 @@ h1, h2, h3, p { margin-top: 0; }
 .settings-icon { display: grid; width: 36px; height: 36px; place-items: center; color: #7669df; border-radius: 9px; background: #f0edff; }
 .settings-heading h2 { margin: 0 0 5px; color: #302f43; font: 700 13px Manrope, sans-serif; }
 .settings-heading p { margin: 0; color: #9998a8; font-size: 10px; }
+.role-badge { margin-left: auto; padding: 5px 8px; color: #5f52d1; border-radius: 12px; background: #f0edff; font-size: 9px; font-weight: 700; }
+.role-member { color: #397b66; background: #e8f8f1; }
+.text-button { padding: 0; color: #7063e6; border: 0; background: transparent; font-size: inherit; font-weight: 600; }
+.text-button:hover { text-decoration: underline; }
 .settings-details { display: grid; gap: 0; margin: 0; }
 .settings-details > div { display: grid; grid-template-columns: 150px 1fr; gap: 14px; padding: 14px 0; border-bottom: 1px solid #f4f3f6; font-size: 10px; }
 .settings-details dt { color: #89889a; }.settings-details dd { display: flex; align-items: center; gap: 6px; margin: 0; color: #555469; }
@@ -235,6 +241,20 @@ h1, h2, h3, p { margin-top: 0; }
 .form-footer > div { display: flex; gap: 7px; }
 .button-quiet { color: #777689; border: 1px solid #e9e8ef; background: #fff; }.button-quiet:hover { background: #f9f8fc; }
 
+.auth-page { display: grid; min-height: 100vh; place-items: center; padding: 24px; background: radial-gradient(ellipse at 50% 0%, #efedff 0, #f6f7fb 52%); }
+.auth-card { width: min(100%, 410px); padding: 34px; border: 1px solid #eeedf3; border-radius: 14px; background: #fff; box-shadow: 0 16px 55px rgba(34,31,76,.08); }
+.auth-brand { display: flex; align-items: center; gap: 10px; color: #29283e; font: 800 17px Manrope, sans-serif; letter-spacing: -.8px; }
+.auth-eyebrow { margin: 35px 0 8px; color: #8173e5; font-size: 9px; font-weight: 700; letter-spacing: 1.15px; }
+.auth-card h1 { margin: 0 0 7px; color: #29283e; font: 700 25px Manrope, sans-serif; letter-spacing: -.8px; }
+.auth-description { margin: 0 0 23px; color: #9291a3; font-size: 11px; }
+.auth-form .form-field { margin-bottom: 16px; }
+.auth-form .form-field > span { font-size: 11px; }
+.auth-form .form-field input { min-height: 41px; font-size: 12px; }
+.auth-submit { width: 100%; margin-top: 3px; }
+.auth-toggle { margin: 20px 0 0; color: #858497; text-align: center; font-size: 10px; }
+.auth-security { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 23px; padding-top: 17px; color: #9998a8; border-top: 1px solid #f0eff4; font-size: 9px; }
+.auth-loading { color: #777689; font-size: 12px; }
+
 .sidebar-backdrop { display: none; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -266,6 +286,7 @@ h1, h2, h3, p { margin-top: 0; }
   .dashboard-footer { align-items: flex-start; gap: 10px; }.dashboard-footer > span:last-child { flex-wrap: wrap; justify-content: flex-end; gap: 7px 12px; }
 }
 @media (max-width: 420px) {
+  .auth-card { padding: 25px 20px; }
   .welcome-row { flex-direction: column; align-items: stretch; }.create-button { align-self: flex-start; }
   .panel-heading { flex-direction: column; }.panel-actions { align-self: stretch; justify-content: space-between; }
   .form-grid { grid-template-columns: 1fr; }.task-modal { max-height: 92vh; overflow-y: auto; }.modal-header { padding: 18px 18px 14px; }.task-form { padding: 14px 18px 18px; }.form-footer { align-items: flex-start; flex-direction: column; }.form-footer > div { align-self: flex-end; }
