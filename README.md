@@ -37,7 +37,7 @@ Allowed assignees are Olivia Rhye, Phoenix Baker, Lana Steiner, Demi Wilkinson, 
 
 The Express and MongoDB API is in `pulseworks-backend/`.
 
-1. Copy `pulseworks-backend/.env.example` to `pulseworks-backend/.env`, set `MONGODB_URI`, and replace `AUTH_JWT_SECRET` with at least 32 random characters; set `CLOUDINARY_URL` to enable image uploads.
+1. Copy `pulseworks-backend/.env.example` to `pulseworks-backend/.env`, set `MONGODB_URI`, and replace `AUTH_JWT_SECRET` with at least 32 random characters. Set `OPENAI_API_KEY` on the backend to enable AI task summaries (`OPENAI_MODEL` defaults to `gpt-4o-mini`); set `CLOUDINARY_URL` to enable image uploads.
 2. From `pulseworks-backend/`, run `npm install` and `npm run dev`.
 3. Set `VITE_API_BASE_URL=http://localhost:3000/api` in the frontend `.env.local`.
 
@@ -55,6 +55,7 @@ Routes:
 - `POST` `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`; `GET` `/api/auth/me`
 - Authenticated `GET`, `POST` `/api/tasks`; `GET`, `PUT`, `PATCH` `/api/tasks/:id`; Admin-only `DELETE` `/api/tasks/:id`
 - Admin-only `GET`, `POST` `/api/users`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/users/:id`
+- Authenticated `POST` `/api/ai/summarize-task` (10 requests per account per 15 minutes)
 - `GET` `/api/health`
 
-Task responses match the frontend task format. Task assignees, priorities, and statuses are restricted to the values used by the workspace UI. Without an API URL configured, the frontend remains in its local sample-data demo mode.
+Task responses match the frontend task format. Task assignees, priorities, and statuses are restricted to the values used by the workspace UI. AI task summaries are requested from the task form and proxied server-side to OpenAI; task title and description are sent to the configured provider only when a member requests a summary. Keep `OPENAI_API_KEY` server-side and never add it to frontend environment variables. The rate limiter is process-local; use shared rate-limit storage when running multiple backend instances. Without an API URL configured, the frontend remains in its local sample-data demo mode and AI summaries are unavailable.

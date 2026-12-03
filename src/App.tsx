@@ -36,6 +36,7 @@ import {
   login,
   logout,
   register,
+  summarizeWorkspaceTask,
   WorkspaceApiError,
   type AuthUser,
 } from "./workspaceApi";
@@ -195,6 +196,7 @@ function Avatar({
 function Sidebar({
   activeNav,
   onNavigate,
+  onCreateTask,
   isOpen,
   onClose,
   taskCount,
@@ -203,6 +205,7 @@ function Sidebar({
 }: {
   activeNav: WorkspacePage;
   onNavigate: (label: WorkspacePage) => void;
+  onCreateTask: () => void;
   isOpen: boolean;
   onClose: () => void;
   taskCount: number;
@@ -256,9 +259,9 @@ function Sidebar({
         <div className="sidebar-spacer" />
         <div className="sidebar-ai-card">
           <div className="ai-icon"><Sparkles size={16} /></div>
-          <strong>Meet your AI teammate</strong>
-          <p>Find answers across your workspace in seconds.</p>
-          <button onClick={() => onNavigate("Analytics")}>Explore AI <ArrowRight size={14} /></button>
+          <strong>AI task auto-summarizer</strong>
+          <p>Turn task details into a clear, concise summary.</p>
+          <button onClick={onCreateTask}>Summarize a task <ArrowRight size={14} /></button>
           <span className="ai-card-glow" />
         </div>
 
@@ -351,9 +354,11 @@ function TaskCard({ task }: { task: Task }) {
 function TaskModal({
   onClose,
   onCreate,
+  onSummarize,
 }: {
   onClose: () => void;
   onCreate: (task: TaskInput, attachment?: File) => Promise<void>;
+  onSummarize: (title: string, description: string) => Promise<string>;
 }) {
   const [form, setForm] = useState<TaskForm>({
     title: "",
@@ -368,10 +373,13 @@ function TaskModal({
   const [attachmentError, setAttachmentError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [summaryError, setSummaryError] = useState("");
+  const [isSummarizing, setIsSummarizing] = useState(false);
 
   function updateField<K extends keyof TaskForm>(key: K, value: TaskForm[K]) {
     setForm((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
+    setSummaryError("");
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -393,6 +401,20 @@ function TaskModal({
     }
   }
 
+  async function handleSummarize() {
+    if (isSubmitting) return;
+    setSummaryError("");
+    setIsSummarizing(true);
+    try {
+      const summary = await onSummarize(form.title, form.description);
+      updateField("description", summary);
+    } catch (error) {
+      setSummaryError(error instanceof Error ? error.message : "The task summary could not be generated.");
+    } finally {
+      setIsSummarizing(false);
+    }
+  }
+
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="task-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
@@ -410,11 +432,15 @@ function TaskModal({
             <input autoFocus value={form.title} onChange={(event) => updateField("title", event.target.value)} placeholder="e.g. Prepare customer launch plan" aria-invalid={Boolean(errors.title)} />
             {errors.title && <small className="field-error">{errors.title}</small>}
           </label>
-          <label className="form-field">
-            <span>Description <small>Optional</small></span>
-            <textarea rows={3} value={form.description} onChange={(event) => updateField("description", event.target.value)} placeholder="What needs to be done? Add useful context for your team." aria-invalid={Boolean(errors.description)} />
+          <div className="form-field description-field">
+            <label className="field-label" htmlFor="task-description">Description <small>Optional</small></label>
+            <textarea id="task-description" rows={3} value={form.description} onChange={(event) => updateField("description", event.target.value)} placeholder="What needs to be done? Add useful context for your team." aria-invalid={Boolean(errors.description)} />
             {errors.description && <small className="field-error">{errors.description}</small>}
-          </label>
+            <button type="button" className="summarize-button" onClick={handleSummarize} disabled={isSummarizing || isSubmitting}>
+              <Sparkles size={14} /> {isSummarizing ? "Summarizing..." : "Generate AI summary"}
+            </button>
+            {summaryError && <small className="field-error" role="alert">{summaryError}</small>}
+          </div>
           <div className="form-grid">
             <label className="form-field">
               <span>Assignee <em>*</em></span>
@@ -472,7 +498,7 @@ function TaskModal({
           {submitError && <div className="submission-error" role="alert">{submitError}</div>}
           <div className="form-footer">
             <span><LockKeyhole size={13} /> Only workspace members can see this task</span>
-            <div><button type="button" className="button button-quiet" onClick={onClose} disabled={isSubmitting}>Cancel</button><button type="submit" className="button button-primary" disabled={isSubmitting}><Plus size={16} /> {isSubmitting ? "Creating..." : "Create task"}</button></div>
+            <div><button type="button" className="button button-quiet" onClick={onClose} disabled={isSubmitting || isSummarizing}>Cancel</button><button type="submit" className="button button-primary" disabled={isSubmitting || isSummarizing}><Plus size={16} /> {isSubmitting ? "Creating..." : "Create task"}</button></div>
           </div>
         </form>
       </section>
@@ -782,6 +808,18 @@ function App() {
     setShowModal(false);
   }
 
+  async function summarizeTask(title: string, description: string) {
+    if (!apiBaseUrl) {
+      throw new Error("Configure the backend API and its AI provider key to generate task summaries.");
+    }
+    try {
+      return await summarizeWorkspaceTask(apiBaseUrl, title, description);
+    } catch (error) {
+      if (error instanceof WorkspaceApiError && error.status === 401) setAuthUser(null);
+      throw error;
+    }
+  }
+
   async function handleLogout() {
     try {
       await logout(apiBaseUrl);
@@ -805,7 +843,7 @@ function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar activeNav={activeNav} onNavigate={navigateTo} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} taskCount={taskCount} user={authUser} onLogout={handleLogout} />
+      <Sidebar activeNav={activeNav} onNavigate={navigateTo} onCreateTask={() => setShowModal(true)} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} taskCount={taskCount} user={authUser} onLogout={handleLogout} />
       <main className="main-shell">
         <Navbar onMenu={() => setSidebarOpen(true)} activePage={activeNav} user={authUser} />
         <div className="dashboard-content">
@@ -877,10 +915,10 @@ function App() {
               </section>
 
               <section className="ai-panel">
-                <div className="ai-panel-top"><span className="ai-spark"><Sparkles size={16} /></span><span>WORKSPACE AI</span><span className="ai-new">NEW</span></div>
-                <h3>Your work, <span>in context.</span></h3>
-                <p>Ask a question and get answers from your projects, tasks, and docs.</p>
-                <button onClick={() => navigateTo("Analytics")}>Ask your workspace <ArrowRight size={15} /></button>
+                <div className="ai-panel-top"><span className="ai-spark"><Sparkles size={16} /></span><span>AI TASK SUMMARIZER</span><span className="ai-new">NEW</span></div>
+                <h3>Clear tasks, <span>in context.</span></h3>
+                <p>Turn task details into concise descriptions with a quick AI summary.</p>
+                <button onClick={() => setShowModal(true)}>Summarize a task <ArrowRight size={15} /></button>
                 <div className="ai-orbit orbit-one" /><div className="ai-orbit orbit-two" />
               </section>
 
@@ -892,7 +930,7 @@ function App() {
           </>}
         </div>
       </main>
-      {showModal && <TaskModal onClose={() => setShowModal(false)} onCreate={createTask} />}
+      {showModal && <TaskModal onClose={() => setShowModal(false)} onCreate={createTask} onSummarize={summarizeTask} />}
     </div>
   );
 }

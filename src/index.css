@@ -222,6 +222,11 @@ h1, h2, h3, p { margin-top: 0; }
 .task-form { padding: 17px 24px 21px; }
 .form-field { display: flex; min-width: 0; flex-direction: column; gap: 7px; margin-bottom: 14px; }
 .form-field > span { color: #535267; font-size: 10px; font-weight: 600; }
+.description-field .field-label { color: #535267; font-size: 10px; font-weight: 600; }
+.description-field .field-label small { margin-left: 4px; color: #aaa9b6; font-size: 9px; font-weight: 400; }
+.summarize-button { display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; padding: 2px 0; color: #7063d2; border: 0; background: transparent; font-size: 9px; font-weight: 600; }
+.summarize-button:hover:not(:disabled) { color: #5549c1; text-decoration: underline; }
+.summarize-button:disabled { cursor: wait; opacity: .65; }
 .form-field em { color: #dc7880; font-style: normal; }
 .form-field > span small { margin-left: 4px; color: #aaa9b6; font-size: 9px; font-weight: 400; }
 .form-field input, .form-field select, .form-field textarea { width: 100%; min-height: 37px; padding: 9px 10px; color: #4d4c61; border: 1px solid #e8e7ee; border-radius: 6px; outline: none; background: #fff; font-size: 10px; }

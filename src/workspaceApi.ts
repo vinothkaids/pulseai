@@ -203,3 +203,41 @@ export async function createWorkspaceTask(
   }
   return result.data;
 }
+
+const taskSummaryResponseSchema = z.object({
+  summary: z.string().trim().min(1).max(500),
+}).strict();
+
+export async function summarizeWorkspaceTask(
+  apiBaseUrl: string,
+  title: string,
+  description: string,
+): Promise<string> {
+  const response = await fetch(apiUrl(apiBaseUrl, "ai/summarize-task"), {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ title, description }),
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+  });
+
+  if (!response.ok) {
+    const result = await response.json().catch(() => null) as { error?: unknown } | null;
+    throw new WorkspaceApiError(
+      typeof result?.error === "string" ? result.error : `The AI summary API returned HTTP ${response.status}.`,
+      response.status,
+    );
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!/^application\/(?:[\w.-]+\+)?json\b/i.test(contentType)) {
+    throw new Error("The AI summary API response was not JSON.");
+  }
+  const result = taskSummaryResponseSchema.safeParse(await response.json());
+  if (!result.success) throw new Error("The AI summary API response did not match the documented format.");
+  return result.data.summary;
+}

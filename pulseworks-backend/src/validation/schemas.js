@@ -21,6 +21,11 @@ export const taskUpdateSchema = taskCreateSchema.partial().refine(
   "Provide at least one task field to update.",
 );
 
+export const taskSummaryInputSchema = z.object({
+  title: z.string().trim().min(3).max(80),
+  description: z.string().trim().max(500),
+}).strict();
+
 export const userCreateSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
