@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity,
   ArrowDown,
@@ -18,9 +18,11 @@ import {
   LockKeyhole,
   LogOut,
   Menu,
+  MessageCircle,
   MoreHorizontal,
   Paperclip,
   Plus,
+  Send,
   Search,
   Settings2,
   ShieldCheck,
@@ -31,7 +33,10 @@ import {
 import { z } from "zod";
 import {
   createWorkspaceTask,
+  createWorkspaceSocket,
   fetchCurrentUser,
+  fetchWorkspaceActivity,
+  fetchWorkspaceMessages,
   fetchWorkspaceTasks,
   login,
   logout,
@@ -39,6 +44,9 @@ import {
   summarizeWorkspaceTask,
   WorkspaceApiError,
   type AuthUser,
+  type WorkspaceActivity,
+  type WorkspaceMessage,
+  type WorkspaceSocket,
 } from "./workspaceApi";
 
 const taskSchema = z
@@ -132,9 +140,10 @@ const navItems: { label: WorkspacePage; icon: typeof LayoutDashboard }[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Tasks", icon: CheckCircle2 },
   { label: "Analytics", icon: BarChart3 },
+  { label: "Activity", icon: Activity },
 ];
 
-type WorkspacePage = "Overview" | "Tasks" | "Analytics" | "Settings";
+type WorkspacePage = "Overview" | "Tasks" | "Analytics" | "Activity" | "Settings";
 type ApiState =
   | { status: "unconfigured" }
   | { status: "loading" }
@@ -145,6 +154,7 @@ function pageFromHash(hash: string): WorkspacePage {
   const page = hash.slice(1).toLowerCase();
   if (page === "tasks") return "Tasks";
   if (page === "analytics") return "Analytics";
+  if (page === "activity") return "Activity";
   if (page === "settings") return "Settings";
   return "Overview";
 }
@@ -202,6 +212,7 @@ function Sidebar({
   taskCount,
   user,
   onLogout,
+  unreadCount,
 }: {
   activeNav: WorkspacePage;
   onNavigate: (label: WorkspacePage) => void;
@@ -211,6 +222,7 @@ function Sidebar({
   taskCount: number;
   user: AuthUser | null;
   onLogout: () => void;
+  unreadCount: number;
 }) {
   return (
     <>
@@ -242,6 +254,7 @@ function Sidebar({
               <Icon size={18} strokeWidth={1.8} />
               <span>{label}</span>
               {label === "Tasks" && <span className="nav-count">{taskCount}</span>}
+              {label === "Activity" && unreadCount > 0 && <span className="nav-count">{unreadCount > 99 ? "99+" : unreadCount}</span>}
             </button>
           ))}
         </nav>
@@ -279,7 +292,19 @@ function Sidebar({
   );
 }
 
-function Navbar({ onMenu, activePage, user }: { onMenu: () => void; activePage: WorkspacePage; user: AuthUser | null }) {
+function Navbar({
+  onMenu,
+  activePage,
+  user,
+  onNotifications,
+  unreadCount,
+}: {
+  onMenu: () => void;
+  activePage: WorkspacePage;
+  user: AuthUser | null;
+  onNotifications: () => void;
+  unreadCount: number;
+}) {
   return (
     <header className="topbar">
       <button className="mobile-menu icon-button" aria-label="Open navigation" onClick={onMenu}><Menu size={20} /></button>
@@ -288,8 +313,8 @@ function Navbar({ onMenu, activePage, user }: { onMenu: () => void; activePage: 
         <button className="search-trigger" aria-label="Search">
           <Search size={16} /><span>Search anything...</span><kbd><Command size={11} /> K</kbd>
         </button>
-        <button className="icon-button notification-button" aria-label="Notifications">
-          <Bell size={19} /><span className="notification-dot" />
+        <button className="icon-button notification-button" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`} onClick={onNotifications}>
+          <Bell size={19} />{unreadCount > 0 && <span className="notification-dot" />}
         </button>
         <Avatar initials={user?.name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase() ?? "AC"} color="navy" className="topbar-avatar" />
       </div>
@@ -587,6 +612,140 @@ function AnalyticsPage({ tasks }: { tasks: Task[] }) {
   );
 }
 
+function relativeTime(value: string) {
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
+  if (elapsedSeconds < 60) return "Just now";
+  if (elapsedSeconds < 3600) return `${Math.floor(elapsedSeconds / 60)}m ago`;
+  if (elapsedSeconds < 86_400) return `${Math.floor(elapsedSeconds / 3600)}h ago`;
+  return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function initialsFor(name: string) {
+  return name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+}
+
+function ActivityPage({
+  activities,
+  messages,
+  connectionState,
+  user,
+  error,
+  onSendMessage,
+}: {
+  activities: WorkspaceActivity[];
+  messages: WorkspaceMessage[];
+  connectionState: "unavailable" | "connecting" | "connected" | "disconnected";
+  user: AuthUser | null;
+  error: string;
+  onSendMessage: (text: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState("");
+  const [sendError, setSendError] = useState("");
+  const [sending, setSending] = useState(false);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setSendError("");
+    try {
+      await onSendMessage(text);
+      setDraft("");
+    } catch (reason) {
+      setSendError(reason instanceof Error ? reason.message : "The message could not be sent.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const connectionText = {
+    unavailable: "Realtime unavailable",
+    connecting: "Connecting",
+    connected: "Live",
+    disconnected: "Reconnecting",
+  }[connectionState];
+
+  return (
+    <>
+      <section className="welcome-row">
+        <div>
+          <div className="date-line">WORKSPACE</div>
+          <h1>Activity <span>✦</span></h1>
+          <p>Follow workspace updates and keep the conversation moving.</p>
+        </div>
+        <span className={`realtime-status realtime-${connectionState}`} role="status">
+          <span />{connectionText}
+        </span>
+      </section>
+      {error && <div className="api-alert" role="alert"><ShieldCheck size={15} />{error}</div>}
+      <section className="activity-layout">
+        <div className="activity-feed panel">
+          <div className="activity-panel-heading">
+            <div><h2>Live activity</h2><p>Recent changes across your workspace.</p></div>
+            <Activity size={18} />
+          </div>
+          {activities.length ? (
+            <ol className="activity-list">
+              {activities.map((entry) => (
+                <li className="activity-entry" key={entry.id}>
+                  <Avatar initials={initialsFor(entry.actorName)} color="lavender" />
+                  <div className="activity-entry-copy">
+                    <strong>{entry.actorName}</strong>
+                    <span>{entry.detail}</span>
+                    <small>{relativeTime(entry.createdAt)}</small>
+                  </div>
+                  <span className={`activity-kind activity-kind-${entry.type}`} aria-hidden="true">
+                    {entry.type === "message_sent" ? <MessageCircle size={14} /> : <CheckCircle2 size={14} />}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className="activity-empty"><Activity size={24} /><strong>No activity yet</strong><span>Task changes and chat messages will appear here.</span></div>
+          )}
+        </div>
+        <section className="chat-panel panel" aria-label="Workspace chat">
+          <div className="activity-panel-heading">
+            <div><h2>Workspace chat</h2><p>Messages are visible to signed-in members.</p></div>
+            <MessageCircle size={18} />
+          </div>
+          <div className="chat-messages" aria-live="polite">
+            {messages.length ? messages.map((message) => {
+              const isOwnMessage = message.authorId === user?.id;
+              return (
+                <article className={`chat-message ${isOwnMessage ? "chat-message-own" : ""}`} key={message.id}>
+                  {!isOwnMessage && <Avatar initials={initialsFor(message.authorName)} color="mint" />}
+                  <div className="chat-bubble">
+                    {!isOwnMessage && <strong>{message.authorName}</strong>}
+                    <p>{message.text}</p>
+                    <time dateTime={message.createdAt}>{relativeTime(message.createdAt)}</time>
+                  </div>
+                </article>
+              );
+            }) : (
+              <div className="chat-empty"><MessageCircle size={22} /><span>Start the conversation with your team.</span></div>
+            )}
+          </div>
+          {connectionState !== "connected" && (
+            <p className="chat-connection-hint">
+              {connectionState === "unavailable"
+                ? "Sign in with the API configured to use live chat."
+                : "Live chat is reconnecting. Your session is being checked."}
+            </p>
+          )}
+          {sendError && <p className="chat-error" role="alert">{sendError}</p>}
+          <form className="chat-composer" onSubmit={handleSubmit}>
+            <label className="sr-only" htmlFor="workspace-message">Message your workspace</label>
+            <input id="workspace-message" value={draft} maxLength={1000} onChange={(event) => setDraft(event.target.value)} placeholder="Write a message..." disabled={connectionState !== "connected" || sending} />
+            <button type="submit" className="button button-primary" aria-label="Send message" disabled={connectionState !== "connected" || sending || !draft.trim()}><Send size={15} /></button>
+          </form>
+        </section>
+      </section>
+    </>
+  );
+}
+
 function SettingsPage({ apiState, apiConfigured, user, onLogout }: { apiState: ApiState; apiConfigured: boolean; user: AuthUser | null; onLogout: () => void }) {
   const connectionLabel = {
     unconfigured: "Not configured",
@@ -687,6 +846,13 @@ function App() {
   const [authReady, setAuthReady] = useState(!apiBaseUrl);
   const [authError, setAuthError] = useState("");
   const [apiState, setApiState] = useState<ApiState>({ status: apiBaseUrl ? "loading" : "unconfigured" });
+  const [activities, setActivities] = useState<WorkspaceActivity[]>([]);
+  const [messages, setMessages] = useState<WorkspaceMessage[]>([]);
+  const [activityError, setActivityError] = useState("");
+  const [realtimeState, setRealtimeState] = useState<"unavailable" | "connecting" | "connected" | "disconnected">("unavailable");
+  const [unreadCount, setUnreadCount] = useState(0);
+  const activeNavRef = useRef(activeNav);
+  const socketRef = useRef<WorkspaceSocket | null>(null);
   const taskCount = tasks.length;
   const dateLabel = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -695,6 +861,11 @@ function App() {
     year: "numeric",
   }).toUpperCase();
   const visibleTasks = taskFilter === "All tasks" ? tasks : tasks.filter((task) => task.status === taskFilter);
+
+  useEffect(() => {
+    activeNavRef.current = activeNav;
+    if (activeNav === "Activity") setUnreadCount(0);
+  }, [activeNav]);
 
   useEffect(() => {
     if (!apiBaseUrl) {
@@ -772,9 +943,101 @@ function App() {
     };
   }, [apiBaseUrl, authUser]);
 
+  useEffect(() => {
+    if (!apiBaseUrl || !authUser) {
+      setRealtimeState("unavailable");
+      socketRef.current = null;
+      return;
+    }
+
+    const controller = new AbortController();
+    let disposed = false;
+    Promise.all([
+      fetchWorkspaceActivity(apiBaseUrl, controller.signal),
+      fetchWorkspaceMessages(apiBaseUrl, controller.signal),
+    ])
+      .then(([remoteActivities, remoteMessages]) => {
+        if (disposed) return;
+        setActivities((current) => [...new Map([...current, ...remoteActivities].map((item) => [item.id, item])).values()]
+          .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+          .slice(0, 100));
+        setMessages((current) => [...new Map([...current, ...remoteMessages].map((item) => [item.id, item])).values()]
+          .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
+          .slice(-50));
+        setActivityError("");
+      })
+      .catch((error: unknown) => {
+        if (disposed || controller.signal.aborted) return;
+        if (error instanceof WorkspaceApiError && error.status === 401) {
+          setAuthUser(null);
+          return;
+        }
+        setActivityError(error instanceof Error ? error.message : "Workspace activity could not be loaded.");
+      });
+
+    let socket: WorkspaceSocket;
+    try {
+      socket = createWorkspaceSocket(apiBaseUrl);
+    } catch (error) {
+      setRealtimeState("disconnected");
+      setActivityError(error instanceof Error ? error.message : "Live updates could not be configured.");
+      return () => {
+        disposed = true;
+        controller.abort();
+      };
+    }
+
+    socketRef.current = socket;
+    setRealtimeState("connecting");
+    socket.on("connect", () => {
+      setRealtimeState("connected");
+      setActivityError("");
+    });
+    socket.on("disconnect", () => setRealtimeState("disconnected"));
+    socket.on("connect_error", () => {
+      setRealtimeState("disconnected");
+      setActivityError("Live updates could not connect. Check the backend connection and try again.");
+    });
+    socket.on("workspace:activity", (activity) => {
+      setActivities((current) => [activity, ...current.filter((item) => item.id !== activity.id)].slice(0, 100));
+      if (activity.actorId !== authUser.id && activeNavRef.current !== "Activity") {
+        setUnreadCount((current) => Math.min(current + 1, 99));
+      }
+    });
+    socket.on("workspace:message", (message) => {
+      setMessages((current) => [...current.filter((item) => item.id !== message.id), message].slice(-50));
+    });
+    socket.connect();
+
+    return () => {
+      disposed = true;
+      controller.abort();
+      if (socketRef.current === socket) socketRef.current = null;
+      socket.disconnect();
+    };
+  }, [apiBaseUrl, authUser]);
+
   function navigateTo(page: WorkspacePage) {
     setActiveNav(page);
     window.location.hash = page === "Overview" ? "" : page.toLowerCase();
+  }
+
+  function sendWorkspaceMessage(text: string) {
+    const socket = socketRef.current;
+    if (!socket?.connected) {
+      return Promise.reject(new Error("Live chat is not connected. Please try again in a moment."));
+    }
+    return new Promise<void>((resolve, reject) => {
+      socket.timeout(5000).emit("workspace:message:send", { text }, (timeoutError, response) => {
+        if (timeoutError) {
+          reject(new Error("The message send timed out. Please try again."));
+        } else if (!response.ok) {
+          reject(new Error(response.error ?? "The message could not be sent."));
+        } else {
+          resolve();
+        }
+      });
+    });
   }
 
   async function createTask(input: TaskInput, attachment?: File) {
@@ -843,14 +1106,15 @@ function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar activeNav={activeNav} onNavigate={navigateTo} onCreateTask={() => setShowModal(true)} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} taskCount={taskCount} user={authUser} onLogout={handleLogout} />
+      <Sidebar activeNav={activeNav} onNavigate={navigateTo} onCreateTask={() => setShowModal(true)} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} taskCount={taskCount} user={authUser} onLogout={handleLogout} unreadCount={unreadCount} />
       <main className="main-shell">
-        <Navbar onMenu={() => setSidebarOpen(true)} activePage={activeNav} user={authUser} />
+        <Navbar onMenu={() => setSidebarOpen(true)} activePage={activeNav} user={authUser} onNotifications={() => navigateTo("Activity")} unreadCount={unreadCount} />
         <div className="dashboard-content">
           <SystemBanner />
           {apiState.status === "error" && <div className="api-alert" role="alert"><ShieldCheck size={15} />{apiState.message}</div>}
           {activeNav === "Tasks" && <TasksPage tasks={tasks} filter={taskFilter} onFilterChange={setTaskFilter} onCreateTask={() => setShowModal(true)} />}
           {activeNav === "Analytics" && <AnalyticsPage tasks={tasks} />}
+          {activeNav === "Activity" && <ActivityPage activities={activities} messages={messages} connectionState={realtimeState} user={authUser} error={activityError} onSendMessage={sendWorkspaceMessage} />}
           {activeNav === "Settings" && <SettingsPage apiState={apiState} apiConfigured={Boolean(apiBaseUrl)} user={authUser} onLogout={handleLogout} />}
           {activeNav === "Overview" && <>
           <section className="welcome-row">

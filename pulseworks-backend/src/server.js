@@ -1,12 +1,17 @@
 import "dotenv/config";
+import { createServer } from "node:http";
 import mongoose from "mongoose";
 import { createApp } from "./app.js";
+import { createWorkspaceSocketServer } from "./realtime.js";
 
 const port = Number(process.env.PORT || 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT must be an integer between 1 and 65535.");
 }
 const app = createApp();
+const server = createServer(app);
+const io = createWorkspaceSocketServer(server);
+app.set("io", io);
 if (!process.env.MONGODB_URI) {
   throw new Error("MONGODB_URI must be set.");
 }
@@ -15,6 +20,6 @@ if (!process.env.AUTH_JWT_SECRET || Buffer.byteLength(process.env.AUTH_JWT_SECRE
 }
 
 await mongoose.connect(process.env.MONGODB_URI);
-app.listen(port, () => {
+server.listen(port, () => {
   console.log(`PulseWorks API listening on port ${port}.`);
 });

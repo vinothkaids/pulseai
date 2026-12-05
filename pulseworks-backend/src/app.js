@@ -6,9 +6,10 @@ import aiRouter from "./routes/ai.js";
 import authRouter from "./routes/auth.js";
 import tasksRouter from "./routes/tasks.js";
 import usersRouter from "./routes/users.js";
+import workspaceRouter from "./routes/workspace.js";
 import { errorHandler, HttpError } from "./middleware/errors.js";
 
-function allowedOriginsFromEnvironment() {
+export function allowedOriginsFromEnvironment() {
   const configured = process.env.CORS_ORIGINS || "http://localhost:5173";
   return configured.split(",").map((value) => {
     const origin = value.trim();
@@ -49,6 +50,7 @@ export function createApp() {
   app.use("/api/ai", aiRouter);
   app.use("/api/tasks", tasksRouter);
   app.use("/api/users", usersRouter);
+  app.use("/api/workspace", workspaceRouter);
   app.use((req, res, next) => next(new HttpError(404, "Route not found.")));
   app.use(errorHandler);
 

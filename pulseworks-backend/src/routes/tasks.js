@@ -6,6 +6,7 @@ import { asyncHandler, HttpError } from "../middleware/errors.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { taskCreateSchema, taskUpdateSchema } from "../validation/schemas.js";
 import { uploadTaskImage } from "../services/cloudinary.js";
+import { publishActivity } from "../services/workspaceActivity.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -51,6 +52,13 @@ router.post("/", (req, res, next) => {
   const input = taskCreateSchema.parse(req.body);
   const attachmentUrl = req.file ? await uploadTaskImage(req.file.buffer) : undefined;
   const task = await Task.create({ ...input, ...(attachmentUrl ? { attachmentUrl } : {}) });
+  await publishActivity(req.app.get("io"), {
+    actorId: req.user._id,
+    actorName: req.user.name,
+    type: "task_created",
+    target: task.title,
+    detail: `Created task "${task.title}".`,
+  });
   res.status(201).json(publicTask(task));
 }));
 
@@ -71,6 +79,13 @@ async function updateTask(req, res) {
     context: "query",
   }).exec();
   if (!task) throw new HttpError(404, "Task not found.");
+  await publishActivity(req.app.get("io"), {
+    actorId: req.user._id,
+    actorName: req.user.name,
+    type: "task_updated",
+    target: task.title,
+    detail: `Updated task "${task.title}".`,
+  });
   res.json(publicTask(task));
 }
 
@@ -81,6 +96,13 @@ router.delete("/:id", requireRole("Admin"), asyncHandler(async (req, res) => {
   parseId(req.params.id);
   const task = await Task.findByIdAndDelete(req.params.id).exec();
   if (!task) throw new HttpError(404, "Task not found.");
+  await publishActivity(req.app.get("io"), {
+    actorId: req.user._id,
+    actorName: req.user.name,
+    type: "task_deleted",
+    target: task.title,
+    detail: `Deleted task "${task.title}".`,
+  });
   res.status(204).end();
 }));
 

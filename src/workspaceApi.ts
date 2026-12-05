@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { io, type Socket } from "socket.io-client";
 
 const apiTaskSchema = z
   .object({
@@ -34,6 +35,42 @@ const authUserSchema = z.object({
 }).strict();
 
 export type AuthUser = z.infer<typeof authUserSchema>;
+
+const workspaceActivitySchema = z.object({
+  id: z.string().min(1),
+  actorId: z.string().min(1),
+  actorName: z.string().min(1).max(80),
+  type: z.enum(["task_created", "task_updated", "task_deleted", "message_sent"]),
+  target: z.string().min(1).max(100),
+  detail: z.string().min(1).max(160),
+  createdAt: z.string().datetime(),
+}).strict();
+const workspaceMessageSchema = z.object({
+  id: z.string().min(1),
+  authorId: z.string().min(1),
+  authorName: z.string().min(1).max(80),
+  text: z.string().min(1).max(1000),
+  createdAt: z.string().datetime(),
+}).strict();
+const workspaceActivityListSchema = z.array(workspaceActivitySchema).max(100);
+const workspaceMessageListSchema = z.array(workspaceMessageSchema).max(50);
+
+export type WorkspaceActivity = z.infer<typeof workspaceActivitySchema>;
+export type WorkspaceMessage = z.infer<typeof workspaceMessageSchema>;
+
+interface ServerToClientEvents {
+  "workspace:activity": (activity: WorkspaceActivity) => void;
+  "workspace:message": (message: WorkspaceMessage) => void;
+}
+
+interface ClientToServerEvents {
+  "workspace:message:send": (
+    payload: { text: string },
+    acknowledge: (response: { ok: boolean; error?: string; message?: WorkspaceMessage }) => void,
+  ) => void;
+}
+
+export type WorkspaceSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 export class WorkspaceApiError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -163,6 +200,48 @@ export async function fetchWorkspaceTasks(apiBaseUrl: string, signal: AbortSigna
   }
 
   return result.data;
+}
+
+async function fetchWorkspaceList<T>(
+  apiBaseUrl: string,
+  endpoint: string,
+  schema: z.ZodType<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  const response = await fetch(apiUrl(apiBaseUrl, `workspace/${endpoint}`), {
+    headers: { Accept: "application/json" },
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+    signal,
+  });
+  if (!response.ok) {
+    throw new WorkspaceApiError(`The workspace ${endpoint} API returned HTTP ${response.status}.`, response.status);
+  }
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!/^application\/(?:[\w.-]+\+)?json\b/i.test(contentType)) {
+    throw new Error(`The workspace ${endpoint} API response was not JSON.`);
+  }
+  const result = schema.safeParse(await response.json());
+  if (!result.success) throw new Error(`The workspace ${endpoint} API response was invalid.`);
+  return result.data;
+}
+
+export function fetchWorkspaceActivity(apiBaseUrl: string, signal: AbortSignal) {
+  return fetchWorkspaceList(apiBaseUrl, "activity", workspaceActivityListSchema, signal);
+}
+
+export function fetchWorkspaceMessages(apiBaseUrl: string, signal: AbortSignal) {
+  return fetchWorkspaceList(apiBaseUrl, "messages", workspaceMessageListSchema, signal);
+}
+
+export function createWorkspaceSocket(apiBaseUrl: string): WorkspaceSocket {
+  const endpoint = apiUrl(apiBaseUrl, "socket.io");
+  return io(endpoint.origin, {
+    path: endpoint.pathname,
+    withCredentials: true,
+    autoConnect: false,
+  });
 }
 
 export async function createWorkspaceTask(

@@ -50,9 +50,14 @@ The API uses Helmet security headers, credentialed CORS limited to the exact ori
 
 To establish the first administrator, register the first account and promote it directly in MongoDB, for example with `db.users.updateOne({ email: "admin@example.com" }, { $set: { role: "Admin" } })` in `mongosh`. Public registration cannot select a role. Admins can create accounts with `POST /api/users`; user-management requests require an Admin session.
 
+## Live activity and workspace chat
+
+When signed in with the backend configured, the Activity page connects to Socket.IO at `/api/socket.io` using the existing HttpOnly session cookie. The socket handshake validates the same signed session and active account as the REST API; unauthenticated clients cannot join the workspace room. Task creation, updates, deletion, and chat messages publish live activity. Activity history is limited to the latest 100 entries and chat history to the latest 50 messages. Messages are persisted in MongoDB, limited to 1,000 characters, and rate-limited to 30 per connection every 10 seconds. `GET /api/workspace/activity` and `GET /api/workspace/messages` are authenticated history endpoints. Configure `CORS_ORIGINS` to include the exact frontend origin for both the API and Socket.IO connection.
+
 Routes:
 
 - `POST` `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`; `GET` `/api/auth/me`
+- Authenticated `GET` `/api/workspace/activity`, `/api/workspace/messages`; Socket.IO message event `workspace:message:send`
 - Authenticated `GET`, `POST` `/api/tasks`; `GET`, `PUT`, `PATCH` `/api/tasks/:id`; Admin-only `DELETE` `/api/tasks/:id`
 - Admin-only `GET`, `POST` `/api/users`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/users/:id`
 - Authenticated `POST` `/api/ai/summarize-task` (10 requests per account per 15 minutes)
