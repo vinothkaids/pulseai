@@ -841,7 +841,8 @@ function App() {
   const [activeNav, setActiveNav] = useState<WorkspacePage>(() => pageFromHash(window.location.hash));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState("All tasks");
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() ?? "";
+  const localApiHostname = window.location.hostname === "127.0.0.1" ? "127.0.0.1" : "localhost";
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim() ?? (import.meta.env.DEV ? `http://${localApiHostname}:3000/api` : "");
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authReady, setAuthReady] = useState(!apiBaseUrl);
   const [authError, setAuthError] = useState("");

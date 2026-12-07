@@ -4,7 +4,7 @@ A secure, collaborative workspace dashboard built with React, TypeScript, Vite, 
 
 ## Getting started
 
-1. Copy `.env.example` to `.env.local` and set values for your environment.
+1. Copy `.env.example` to `.env.local` and set values for your environment. During development, the app defaults to the API on the same local hostname (`localhost` or `127.0.0.1`) when `VITE_API_BASE_URL` is unset; set it to an empty value to use the local demo without authentication.
 2. Install dependencies with `npm install`.
 3. Start the development server with `npm run dev`.
 4. Create a production build with `npm run build`.
@@ -13,7 +13,7 @@ The workspace includes Overview, Tasks, Analytics, and Settings pages. Navigatio
 
 ## Tasks API
 
-Set `VITE_API_BASE_URL` in `.env.local` to connect to the live workspace. With an API URL configured, users must register or sign in before entering the workspace; task requests use the HttpOnly session cookie and never expose the JWT to JavaScript. HTTPS is required except for localhost development. Do not put API keys or other credentials in the URL. The client rejects redirects, validates the JSON response with Zod, and limits the response to 500 tasks. If the task API is unavailable or returns invalid data after sign-in, the app displays the error and keeps sample tasks available. Without an API URL, the app runs in local demo mode.
+Set `VITE_API_BASE_URL` in `.env.local` to connect to the live workspace. With an API URL configured, users must register or sign in before entering the workspace; task requests use the HttpOnly session cookie and never expose the JWT to JavaScript. HTTPS is required except for localhost development. Do not put API keys or other credentials in the URL. The client rejects redirects, validates the JSON response with Zod, and limits the response to 500 tasks. If the task API is unavailable or returns invalid data after sign-in, the app displays the error and keeps sample tasks available. In development, the API defaults to port `3000` on the same hostname as the frontend (`localhost` or `127.0.0.1`); set `VITE_API_BASE_URL` to an empty value to use local demo mode. Production deployments should configure the API URL explicitly.
 
 The endpoint must return a JSON array with this shape:
 
@@ -39,11 +39,11 @@ The Express and MongoDB API is in `pulseworks-backend/`.
 
 1. Copy `pulseworks-backend/.env.example` to `pulseworks-backend/.env`, set `MONGODB_URI`, and replace `AUTH_JWT_SECRET` with at least 32 random characters. Set `OPENAI_API_KEY` on the backend to enable AI task summaries (`OPENAI_MODEL` defaults to `gpt-4o-mini`); set `CLOUDINARY_URL` to enable image uploads.
 2. From `pulseworks-backend/`, run `npm install` and `npm run dev`.
-3. Set `VITE_API_BASE_URL=http://localhost:3000/api` in the frontend `.env.local`.
+3. The frontend defaults to the local API in development. If you configure `VITE_API_BASE_URL` explicitly, use the same local hostname as the frontend (for example, `http://localhost:3000/api` or `http://127.0.0.1:3000/api`).
 
-Registration and login are available in the app when `VITE_API_BASE_URL` is configured. Registration creates a `Member` account; passwords are stored as scrypt hashes. Login sets a signed, one-hour JWT in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production), and logout clears it. The API never returns the password hash or JWT to browser JavaScript. The cookie is sent only to the API; keep the frontend and API on HTTPS in production and configure `CORS_ORIGINS` to the exact frontend origin.
+Registration and login are available when the local development API is running or `VITE_API_BASE_URL` is configured. Registration creates a `Member` account; passwords are stored as scrypt hashes. Login sets a signed, one-hour JWT in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production), and logout clears it. The API never returns the password hash or JWT to browser JavaScript. The cookie is sent only to the API; keep the frontend and API on HTTPS in production and configure `CORS_ORIGINS` to the exact frontend origin.
 
-The API uses Helmet security headers, credentialed CORS limited to the exact origins in `CORS_ORIGINS` (default: `http://localhost:5173`), limits JSON request bodies to 10 KB, validates and trims allowlisted fields, and returns sanitized public objects. Task creation accepts an optional raster image attachment up to 5 MB; the backend uploads it to Cloudinary over HTTPS and stores the returned secure URL in MongoDB. Configure `CLOUDINARY_URL` only in the backend environment. The API enforces these roles on the server:
+The API uses Helmet security headers, credentialed CORS limited to the exact origins in `CORS_ORIGINS` (default: `http://localhost:5173`), limits JSON request bodies to 10 KB, validates and trims allowlisted fields, and returns sanitized public objects. Task creation accepts an optional raster image attachment up to 5 MB; the backend uploads it to Cloudinary over HTTPS and stores the returned secure URL in MongoDB. Configure `CLOUDINARY_URL` only in the backend environment to enable attachments; without it, task creation without an attachment still works, while an attachment request returns a configuration error. The API enforces these roles on the server:
 
 - `Member`: read, create, and update shared workspace tasks.
 - `Admin`: all member task permissions, task deletion, and all user-management routes.

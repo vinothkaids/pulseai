@@ -268,7 +268,13 @@ export async function createWorkspaceTask(
   });
 
   if (!response.ok) {
-    throw new WorkspaceApiError(`The tasks API returned HTTP ${response.status} while creating the task.`, response.status);
+    const result = await response.json().catch(() => null) as { error?: unknown } | null;
+    throw new WorkspaceApiError(
+      typeof result?.error === "string"
+        ? result.error
+        : `The tasks API returned HTTP ${response.status} while creating the task.`,
+      response.status,
+    );
   }
 
   const contentType = response.headers.get("content-type") ?? "";
