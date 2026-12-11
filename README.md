@@ -48,6 +48,12 @@ The API uses Helmet security headers, credentialed CORS limited to the exact ori
 - `Member`: read, create, and update shared workspace tasks.
 - `Admin`: all member task permissions, task deletion, and all user-management routes.
 
+## Ask questions on attachment documents
+
+The Documents page accepts PDF, DOCX, and TXT files up to 10 MB. The backend extracts text, splits it into overlapping chunks, creates `text-embedding-3-small` embeddings through OpenAI, and stores vectors in the configured Pinecone index. MongoDB stores document ownership, filename, status, and chunk text. Each document uses a private Pinecone namespace derived from the authenticated account and document ID, so retrieval cannot cross document or account boundaries. Questions use semantic Pinecone retrieval, then OpenAI answers only from the matching excerpts and returns source snippets.
+
+Configure `PINECONE_API_KEY`, `PINECONE_INDEX_HOST`, `OPENAI_API_KEY`, and optionally `OPENAI_EMBEDDING_MODEL` in `pulseworks-backend/.env`. The Pinecone index dimension must match the embedding model (1,536 for `text-embedding-3-small`). Keep all credentials server-side. Document uploads are limited to 10 requests per account per 15 minutes and questions to 30 requests per account per 15 minutes.
+
 To establish the first administrator, register the first account and promote it directly in MongoDB, for example with `db.users.updateOne({ email: "admin@example.com" }, { $set: { role: "Admin" } })` in `mongosh`. Public registration cannot select a role. Admins can create accounts with `POST /api/users`; user-management requests require an Admin session.
 
 ## Live activity and workspace chat
@@ -61,6 +67,7 @@ Routes:
 - Authenticated `GET`, `POST` `/api/tasks`; `GET`, `PUT`, `PATCH` `/api/tasks/:id`; Admin-only `DELETE` `/api/tasks/:id`
 - Admin-only `GET`, `POST` `/api/users`; `GET`, `PUT`, `PATCH`, `DELETE` `/api/users/:id`
 - Authenticated `POST` `/api/ai/summarize-task` (10 requests per account per 15 minutes)
+- Authenticated `GET`, `POST` `/api/documents`; `DELETE` `/api/documents/:id`; authenticated `POST` `/api/documents/:id/questions`
 - `GET` `/api/health`
 
 Task responses match the frontend task format. Task assignees, priorities, and statuses are restricted to the values used by the workspace UI. AI task summaries are requested from the task form and proxied server-side to OpenAI; task title and description are sent to the configured provider only when a member requests a summary. Keep `OPENAI_API_KEY` server-side and never add it to frontend environment variables. The rate limiter is process-local; use shared rate-limit storage when running multiple backend instances. Without an API URL configured, the frontend remains in its local sample-data demo mode and AI summaries are unavailable.

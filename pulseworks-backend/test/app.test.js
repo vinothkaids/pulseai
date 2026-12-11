@@ -20,6 +20,22 @@ test("API applies Helmet, enforces CORS, and handles malformed JSON", async (t) 
     else process.env.CORS_ORIGINS = previousOrigins;
   });
 
+  test("document routes require authentication", async (t) => {
+    const previousOrigins = process.env.CORS_ORIGINS;
+    process.env.CORS_ORIGINS = "https://workspace.example";
+    const server = createApp().listen(0);
+    await once(server, "listening");
+    t.after(async () => {
+      await new Promise((resolve) => server.close(resolve));
+      if (previousOrigins === undefined) delete process.env.CORS_ORIGINS;
+      else process.env.CORS_ORIGINS = previousOrigins;
+    });
+
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/documents`);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, "Authentication is required.");
+  });
+
   const address = server.address();
   const baseUrl = `http://127.0.0.1:${address.port}`;
 

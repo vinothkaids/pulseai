@@ -58,6 +58,31 @@ const workspaceMessageListSchema = z.array(workspaceMessageSchema).max(50);
 export type WorkspaceActivity = z.infer<typeof workspaceActivitySchema>;
 export type WorkspaceMessage = z.infer<typeof workspaceMessageSchema>;
 
+const documentSchema = z.object({
+  id: z.string().min(1),
+  filename: z.string().trim().min(1).max(255),
+  mimeType: z.enum([
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "text/plain",
+  ]),
+  size: z.number().int().positive().max(10 * 1024 * 1024),
+  status: z.enum(["processing", "ready", "failed"]),
+  chunkCount: z.number().int().nonnegative(),
+  createdAt: z.string().datetime(),
+}).strict();
+const documentListSchema = z.array(documentSchema).max(100);
+const documentQuestionResponseSchema = z.object({
+  answer: z.string().trim().min(1).max(4_000),
+  sources: z.array(z.object({
+    chunkIndex: z.number().int().nonnegative(),
+    excerpt: z.string().trim().min(1).max(360),
+  }).strict()).min(1).max(5),
+}).strict();
+
+export type WorkspaceDocument = z.infer<typeof documentSchema>;
+export type DocumentAnswer = z.infer<typeof documentQuestionResponseSchema>;
+
 interface ServerToClientEvents {
   "workspace:activity": (activity: WorkspaceActivity) => void;
   "workspace:message": (message: WorkspaceMessage) => void;
@@ -325,4 +350,88 @@ export async function summarizeWorkspaceTask(
   const result = taskSummaryResponseSchema.safeParse(await response.json());
   if (!result.success) throw new Error("The AI summary API response did not match the documented format.");
   return result.data.summary;
+}
+
+export async function fetchWorkspaceDocuments(apiBaseUrl: string, signal: AbortSignal): Promise<WorkspaceDocument[]> {
+  const response = await fetch(apiUrl(apiBaseUrl, "documents"), {
+    headers: { Accept: "application/json" },
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+    signal,
+  });
+  if (!response.ok) {
+    throw new WorkspaceApiError(`The documents API returned HTTP ${response.status}.`, response.status);
+  }
+  const result = documentListSchema.safeParse(await response.json());
+  if (!result.success) throw new Error("The documents API response was invalid.");
+  return result.data;
+}
+
+export async function uploadWorkspaceDocument(apiBaseUrl: string, file: File): Promise<WorkspaceDocument> {
+  const body = new FormData();
+  body.append("document", file);
+  const response = await fetch(apiUrl(apiBaseUrl, "documents"), {
+    method: "POST",
+    headers: { Accept: "application/json" },
+    body,
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null) as { error?: unknown } | null;
+    throw new WorkspaceApiError(
+      typeof result?.error === "string" ? result.error : `The documents API returned HTTP ${response.status}.`,
+      response.status,
+    );
+  }
+  const result = documentSchema.safeParse(await response.json());
+  if (!result.success) throw new Error("The documents API response was invalid.");
+  return result.data;
+}
+
+export async function askWorkspaceDocument(
+  apiBaseUrl: string,
+  documentId: string,
+  question: string,
+): Promise<DocumentAnswer> {
+  const response = await fetch(apiUrl(apiBaseUrl, `documents/${encodeURIComponent(documentId)}/questions`), {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ question }),
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null) as { error?: unknown } | null;
+    throw new WorkspaceApiError(
+      typeof result?.error === "string" ? result.error : `The document question API returned HTTP ${response.status}.`,
+      response.status,
+    );
+  }
+  const result = documentQuestionResponseSchema.safeParse(await response.json());
+  if (!result.success) throw new Error("The document question API response was invalid.");
+  return result.data;
+}
+
+export async function deleteWorkspaceDocument(apiBaseUrl: string, documentId: string): Promise<void> {
+  const response = await fetch(apiUrl(apiBaseUrl, `documents/${encodeURIComponent(documentId)}`), {
+    method: "DELETE",
+    headers: { Accept: "application/json" },
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null) as { error?: unknown } | null;
+    throw new WorkspaceApiError(
+      typeof result?.error === "string" ? result.error : `The documents API returned HTTP ${response.status}.`,
+      response.status,
+    );
+  }
 }

@@ -13,6 +13,7 @@ import {
   Clock3,
   Command,
   Filter,
+  FileText,
   Gauge,
   LayoutDashboard,
   LockKeyhole,
@@ -27,6 +28,8 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -34,7 +37,10 @@ import { z } from "zod";
 import {
   createWorkspaceTask,
   createWorkspaceSocket,
+  askWorkspaceDocument,
+  deleteWorkspaceDocument,
   fetchCurrentUser,
+  fetchWorkspaceDocuments,
   fetchWorkspaceActivity,
   fetchWorkspaceMessages,
   fetchWorkspaceTasks,
@@ -42,10 +48,13 @@ import {
   logout,
   register,
   summarizeWorkspaceTask,
+  uploadWorkspaceDocument,
   WorkspaceApiError,
   type AuthUser,
+  type DocumentAnswer,
   type WorkspaceActivity,
   type WorkspaceMessage,
+  type WorkspaceDocument,
   type WorkspaceSocket,
 } from "./workspaceApi";
 
@@ -139,11 +148,12 @@ const initialTasks: Task[] = [
 const navItems: { label: WorkspacePage; icon: typeof LayoutDashboard }[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Tasks", icon: CheckCircle2 },
+  { label: "Documents", icon: FileText },
   { label: "Analytics", icon: BarChart3 },
   { label: "Activity", icon: Activity },
 ];
 
-type WorkspacePage = "Overview" | "Tasks" | "Analytics" | "Activity" | "Settings";
+type WorkspacePage = "Overview" | "Tasks" | "Documents" | "Analytics" | "Activity" | "Settings";
 type ApiState =
   | { status: "unconfigured" }
   | { status: "loading" }
@@ -153,6 +163,7 @@ type ApiState =
 function pageFromHash(hash: string): WorkspacePage {
   const page = hash.slice(1).toLowerCase();
   if (page === "tasks") return "Tasks";
+  if (page === "documents") return "Documents";
   if (page === "analytics") return "Analytics";
   if (page === "activity") return "Activity";
   if (page === "settings") return "Settings";
@@ -746,6 +757,202 @@ function ActivityPage({
   );
 }
 
+function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function DocumentsPage({
+  documents,
+  loading,
+  error,
+  apiConfigured,
+  onUpload,
+  onAsk,
+  onDelete,
+}: {
+  documents: WorkspaceDocument[];
+  loading: boolean;
+  error: string;
+  apiConfigured: boolean;
+  onUpload: (file: File) => Promise<void>;
+  onAsk: (documentId: string, question: string) => Promise<DocumentAnswer>;
+  onDelete: (documentId: string) => Promise<void>;
+}) {
+  const [selectedId, setSelectedId] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState<DocumentAnswer | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [questionError, setQuestionError] = useState("");
+  const [deletingId, setDeletingId] = useState("");
+  const selectedDocument = documents.find((document) => document.id === selectedId);
+
+  useEffect(() => {
+    if (!selectedId && documents.length) setSelectedId(documents[0].id);
+    if (selectedId && !documents.some((document) => document.id === selectedId)) {
+      setSelectedId(documents[0]?.id ?? "");
+      setAnswer(null);
+    }
+  }, [documents, selectedId]);
+
+  async function handleUpload(file?: File) {
+    if (!file || uploading) return;
+    setUploadError("");
+    const allowedTypes = [
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "text/plain",
+    ];
+    if (!allowedTypes.includes(file.type)) {
+      setUploadError("Choose a PDF, DOCX, or TXT document.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError("Choose a document that is 10 MB or smaller.");
+      return;
+    }
+    setUploading(true);
+    try {
+      await onUpload(file);
+      setSelectedId("");
+    } catch (reason) {
+      setUploadError(reason instanceof Error ? reason.message : "The document could not be uploaded.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleQuestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmedQuestion = question.trim();
+    if (!selectedDocument || !trimmedQuestion || asking) return;
+    setAsking(true);
+    setQuestionError("");
+    setAnswer(null);
+    try {
+      setAnswer(await onAsk(selectedDocument.id, trimmedQuestion));
+    } catch (reason) {
+      setQuestionError(reason instanceof Error ? reason.message : "The question could not be answered.");
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  async function handleDelete(documentId: string) {
+    setDeletingId(documentId);
+    setQuestionError("");
+    try {
+      await onDelete(documentId);
+      setAnswer(null);
+    } catch (reason) {
+      setQuestionError(reason instanceof Error ? reason.message : "The document could not be deleted.");
+    } finally {
+      setDeletingId("");
+    }
+  }
+
+  return (
+    <>
+      <section className="welcome-row">
+        <div>
+          <div className="date-line">DOCUMENT INTELLIGENCE</div>
+          <h1>Ask your documents <span>✦</span></h1>
+          <p>Upload a document, then ask questions grounded in its content.</p>
+        </div>
+        <label className={`button button-primary create-button document-upload-button ${!apiConfigured || uploading ? "button-disabled" : ""}`}>
+          <Upload size={16} /> {uploading ? "Indexing..." : "Upload document"}
+          <input
+            type="file"
+            accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+            disabled={!apiConfigured || uploading}
+            onChange={(event) => {
+              void handleUpload(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+        </label>
+      </section>
+      {!apiConfigured && (
+        <div className="api-alert" role="status"><ShieldCheck size={15} />Configure the backend and its AI/vector credentials to upload documents.</div>
+      )}
+      {(error || uploadError) && <div className="api-alert" role="alert"><ShieldCheck size={15} />{error || uploadError}</div>}
+      <section className="documents-layout">
+        <aside className="documents-library panel">
+          <div className="documents-heading"><div><h2>Your documents</h2><p>Private to your account.</p></div><FileText size={18} /></div>
+          {loading ? (
+            <div className="documents-empty">Loading documents...</div>
+          ) : documents.length ? (
+            <div className="document-list">
+              {documents.map((document) => (
+                <article className={`document-item ${selectedId === document.id ? "document-item-active" : ""}`} key={document.id}>
+                  <button className="document-select" onClick={() => { setSelectedId(document.id); setAnswer(null); setQuestionError(""); }}>
+                    <span className="document-icon"><FileText size={17} /></span>
+                    <span><strong>{document.filename}</strong><small>{formatFileSize(document.size)} · {document.chunkCount} chunks</small></span>
+                  </button>
+                  <button
+                    className="document-delete"
+                    aria-label={`Delete ${document.filename}`}
+                    disabled={deletingId === document.id}
+                    onClick={() => void handleDelete(document.id)}
+                  ><Trash2 size={14} /></button>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="documents-empty"><FileText size={24} /><strong>No documents yet</strong><span>Upload a PDF, DOCX, or TXT to begin.</span></div>
+          )}
+        </aside>
+        <section className="document-chat panel">
+          <div className="documents-heading"><div><h2>Ask a question</h2><p>{selectedDocument ? `Answers are grounded in ${selectedDocument.filename}.` : "Select a document to start."}</p></div><Sparkles size={18} /></div>
+          {selectedDocument ? (
+            <>
+              <div className="document-answer-area" aria-live="polite">
+                {answer ? (
+                  <article className="document-answer">
+                    <span className="answer-label"><Sparkles size={13} /> ANSWER</span>
+                    <p>{answer.answer}</p>
+                    <div className="answer-sources">
+                      <strong>Sources</strong>
+                      {answer.sources.map((source) => (
+                        <details key={source.chunkIndex}>
+                          <summary>Excerpt {source.chunkIndex + 1}</summary>
+                          <p>{source.excerpt}</p>
+                        </details>
+                      ))}
+                    </div>
+                  </article>
+                ) : (
+                  <div className="document-question-empty"><Sparkles size={25} /><strong>Ask about this document</strong><span>Try “What are the key decisions?” or “Summarize the main risks.”</span></div>
+                )}
+              </div>
+              {questionError && <p className="document-error" role="alert">{questionError}</p>}
+              <form className="document-question-form" onSubmit={handleQuestion}>
+                <label className="sr-only" htmlFor="document-question">Question about the selected document</label>
+                <input
+                  id="document-question"
+                  value={question}
+                  maxLength={1_000}
+                  disabled={selectedDocument.status !== "ready" || asking}
+                  onChange={(event) => setQuestion(event.target.value)}
+                  placeholder={selectedDocument.status === "ready" ? "Ask a question..." : "This document is not ready."}
+                />
+                <button type="submit" className="button button-primary" disabled={selectedDocument.status !== "ready" || asking || !question.trim()}>
+                  <Send size={15} /> {asking ? "Thinking..." : "Ask"}
+                </button>
+              </form>
+            </>
+          ) : (
+            <div className="document-question-empty document-question-empty-large"><FileText size={28} /><strong>Select a document</strong><span>Your document question interface will appear here.</span></div>
+          )}
+        </section>
+      </section>
+    </>
+  );
+}
+
 function SettingsPage({ apiState, apiConfigured, user, onLogout }: { apiState: ApiState; apiConfigured: boolean; user: AuthUser | null; onLogout: () => void }) {
   const connectionLabel = {
     unconfigured: "Not configured",
@@ -849,6 +1056,9 @@ function App() {
   const [apiState, setApiState] = useState<ApiState>({ status: apiBaseUrl ? "loading" : "unconfigured" });
   const [activities, setActivities] = useState<WorkspaceActivity[]>([]);
   const [messages, setMessages] = useState<WorkspaceMessage[]>([]);
+  const [documents, setDocuments] = useState<WorkspaceDocument[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentsError, setDocumentsError] = useState("");
   const [activityError, setActivityError] = useState("");
   const [realtimeState, setRealtimeState] = useState<"unavailable" | "connecting" | "connected" | "disconnected">("unavailable");
   const [unreadCount, setUnreadCount] = useState(0);
@@ -942,6 +1152,35 @@ function App() {
       window.clearTimeout(timeout);
       controller.abort();
     };
+  }, [apiBaseUrl, authUser]);
+
+  useEffect(() => {
+    if (!apiBaseUrl || !authUser) {
+      setDocuments([]);
+      setDocumentsError("");
+      return;
+    }
+    const controller = new AbortController();
+    setDocumentsLoading(true);
+    fetchWorkspaceDocuments(apiBaseUrl, controller.signal)
+      .then((remoteDocuments) => {
+        if (!controller.signal.aborted) {
+          setDocuments(remoteDocuments);
+          setDocumentsError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof WorkspaceApiError && error.status === 401) {
+          setAuthUser(null);
+          return;
+        }
+        setDocumentsError(error instanceof Error ? error.message : "Documents could not be loaded.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDocumentsLoading(false);
+      });
+    return () => controller.abort();
   }, [apiBaseUrl, authUser]);
 
   useEffect(() => {
@@ -1084,6 +1323,40 @@ function App() {
     }
   }
 
+  async function uploadDocument(file: File) {
+    if (!apiBaseUrl) throw new Error("Configure the backend API to upload documents.");
+    try {
+      const document = await uploadWorkspaceDocument(apiBaseUrl, file);
+      setDocuments((current) => [document, ...current.filter((item) => item.id !== document.id)]);
+      setDocumentsError("");
+    } catch (error) {
+      if (error instanceof WorkspaceApiError && error.status === 401) setAuthUser(null);
+      throw error;
+    }
+  }
+
+  async function askDocument(documentId: string, question: string) {
+    if (!apiBaseUrl) throw new Error("Configure the backend API to ask document questions.");
+    try {
+      return await askWorkspaceDocument(apiBaseUrl, documentId, question);
+    } catch (error) {
+      if (error instanceof WorkspaceApiError && error.status === 401) setAuthUser(null);
+      throw error;
+    }
+  }
+
+  async function deleteDocument(documentId: string) {
+    if (!apiBaseUrl) throw new Error("Configure the backend API to delete documents.");
+    try {
+      await deleteWorkspaceDocument(apiBaseUrl, documentId);
+      setDocuments((current) => current.filter((document) => document.id !== documentId));
+      setDocumentsError("");
+    } catch (error) {
+      if (error instanceof WorkspaceApiError && error.status === 401) setAuthUser(null);
+      throw error;
+    }
+  }
+
   async function handleLogout() {
     try {
       await logout(apiBaseUrl);
@@ -1114,6 +1387,7 @@ function App() {
           <SystemBanner />
           {apiState.status === "error" && <div className="api-alert" role="alert"><ShieldCheck size={15} />{apiState.message}</div>}
           {activeNav === "Tasks" && <TasksPage tasks={tasks} filter={taskFilter} onFilterChange={setTaskFilter} onCreateTask={() => setShowModal(true)} />}
+          {activeNav === "Documents" && <DocumentsPage documents={documents} loading={documentsLoading} error={documentsError} apiConfigured={Boolean(apiBaseUrl)} onUpload={uploadDocument} onAsk={askDocument} onDelete={deleteDocument} />}
           {activeNav === "Analytics" && <AnalyticsPage tasks={tasks} />}
           {activeNav === "Activity" && <ActivityPage activities={activities} messages={messages} connectionState={realtimeState} user={authUser} error={activityError} onSendMessage={sendWorkspaceMessage} />}
           {activeNav === "Settings" && <SettingsPage apiState={apiState} apiConfigured={Boolean(apiBaseUrl)} user={authUser} onLogout={handleLogout} />}

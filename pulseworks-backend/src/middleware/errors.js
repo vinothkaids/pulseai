@@ -40,6 +40,9 @@ export function errorHandler(error, req, res, next) {
 
   if (error?.name === "MulterError") {
     if (error.code === "LIMIT_FILE_SIZE") {
+      if (req.originalUrl.includes("/documents")) {
+        return res.status(413).json({ error: "Documents must be 10 MB or smaller." });
+      }
       return res.status(413).json({ error: "Task attachments must be 5 MB or smaller." });
     }
     return res.status(400).json({ error: "The attachment upload request is invalid." });

@@ -4,6 +4,7 @@ import helmet from "helmet";
 import mongoose from "mongoose";
 import aiRouter from "./routes/ai.js";
 import authRouter from "./routes/auth.js";
+import documentsRouter from "./routes/documents.js";
 import tasksRouter from "./routes/tasks.js";
 import usersRouter from "./routes/users.js";
 import workspaceRouter from "./routes/workspace.js";
@@ -48,6 +49,7 @@ export function createApp() {
   app.get("/api/health", (req, res) => res.json({ status: "ok" }));
   app.use("/api/auth", authRouter);
   app.use("/api/ai", aiRouter);
+  app.use("/api/documents", documentsRouter);
   app.use("/api/tasks", tasksRouter);
   app.use("/api/users", usersRouter);
   app.use("/api/workspace", workspaceRouter);
